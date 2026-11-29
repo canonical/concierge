@@ -141,7 +141,7 @@ Two things are left behind, and you should remove them yourself if the machine i
 - `~/.cache/concierge/concierge.yaml` -- The cached runtime configuration, which contains the image registry password if you configured one.
 - Any credentials file you supplied with `--google-credential-file`.
 
-`restore` removes what the configuration says `prepare` would have installed, not what it observes on the machine. If a snap was already present before you ran `prepare`, `restore` removes it anyway. For APT repositories, `restore` deletes only the `concierge-<name>.sources` files that Concierge wrote.
+`restore` removes what the configuration says `prepare` would have installed, not what it observes on the machine. If a snap or deb package was already present before you ran `prepare`, `restore` removes it anyway. For `host.repositories`, `restore` deletes only the `concierge-<name>.sources` files that Concierge wrote.
 
 To remove Concierge itself, run `sudo snap remove concierge`.
 
