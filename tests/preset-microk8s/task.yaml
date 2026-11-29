@@ -17,9 +17,9 @@ execute: |
   python3 -m venv -h | head -n1 | grep -q -e "usage: venv"
 
   # Ensure MicroK8s is configured as expected
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="hostpath-storage") | .status'
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="dns") | .status'
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="metallb") | .status'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="hostpath-storage") | .status' | MATCH '^enabled$'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="dns") | .status' | MATCH '^enabled$'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="metallb") | .status' | MATCH '^enabled$'
 
   # Ensure that kubectl was configured correctly
   kubectl config current-context | MATCH "microk8s"

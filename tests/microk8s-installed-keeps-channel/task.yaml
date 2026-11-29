@@ -8,13 +8,13 @@ execute: |
 
   # Install microk8s from a channel other than Concierge's default. Any channel
   # older than the newest strict stable one, which concierge defaults to, will
-  # do; bump the track if 1.33 leaves the store.
-  sudo snap install microk8s --channel 1.33-strict/stable
+  # do; bump the track if 1.34 leaves the store.
+  sudo snap install microk8s --channel 1.34-strict/stable
 
   "$SPREAD_PATH"/concierge --trace prepare
 
   # With no channel configured, concierge leaves microk8s on its existing channel.
-  snap list microk8s | MATCH 1.33-strict/stable
+  snap list microk8s | MATCH 1.34-strict/stable
 
 restore: |
   if [[ -z "${CI:-}" ]]; then
