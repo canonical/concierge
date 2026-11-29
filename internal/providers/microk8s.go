@@ -14,9 +14,9 @@ import (
 )
 
 // defaultMicroK8sChannel is the fallback for when the latest strict channel
-// cannot be determined: computeDefaultChannel asks snapd first and reaches
-// this only when there is no snapd to ask. On a host with snapd it decides
-// nothing, so what matters here is the floor, not the exact version.
+// cannot be determined: computeDefaultChannel asks snapd first, and only uses
+// this when there is no snapd, the store can't be reached, or no strict stable
+// channel is listed. What matters here is the floor, not the exact version.
 //
 // Do not move it below 1.34. On a kernel with AppArmor network_v9
 // mediation, strict channels up to and including 1.33 cannot load their
@@ -26,11 +26,10 @@ import (
 // crashloops. Measured on 26.04 with kernel 7.0.0-30: active on 1.34 and
 // 1.36, not on 1.31, 1.32 or 1.33. On 24.04 with 6.8.0-138, which has
 // network_v8 and no v9, 1.31 is healthy -- so the trigger is the mediation
-// generation, not the MicroK8s version alone. Upstream:
-// canonical/microk8s#5394, still open.
+// generation, not the MicroK8s version alone.
 //
-// 1.36 rather than 1.34 is newest-available at the time of writing, not a
-// tested floor; 1.34 and 1.35 were not tried beyond the check above.
+// 1.36 is the newest channel, not a floor: 1.34 and 1.35 were only checked for
+// containerd starting, not with a full prepare.
 const defaultMicroK8sChannel = "1.36-strict/stable"
 
 // NewMicroK8s constructs a new MicroK8s provider instance.
