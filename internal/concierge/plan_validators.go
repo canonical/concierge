@@ -3,11 +3,13 @@ package concierge
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/canonical/concierge/internal/packages"
 	"github.com/canonical/concierge/internal/providers"
 )
 
@@ -16,6 +18,7 @@ var planValidators = []func(p *Plan) error{
 	validateSingleLocalKubernetesInstance,
 	validateControllerNames,
 	validateMetalLBIPRange,
+	validateRepositories,
 }
 
 // validateSingleLocalKubernetesInstance ensures the plan won't try and install multiple
@@ -107,4 +110,15 @@ func validMetalLBIPRangeItem(s string) bool {
 		return false
 	}
 	return startAddr.Is4() == endAddr.Is4() && startAddr.Compare(endAddr) <= 0
+}
+
+// validateRepositories checks the configured apt repositories before anything is
+// installed, since the repository handler runs alongside the snap handler.
+func validateRepositories(plan *Plan) error {
+	for _, name := range slices.Sorted(maps.Keys(plan.config.Host.Repositories)) {
+		if err := packages.ValidateRepository(name, plan.config.Host.Repositories[name]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
