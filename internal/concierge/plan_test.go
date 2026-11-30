@@ -19,6 +19,7 @@ func TestPlanRepositoriesWrapDebs(t *testing.T) {
 			"timeout 180 add-apt-repository -y -n ppa:deadsnakes/ppa",
 			"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 			"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold terraform",
+			"dpkg-query --show '--showformat=${Version}' terraform",
 		},
 		RestoreAction: {
 			"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y remove terraform",
