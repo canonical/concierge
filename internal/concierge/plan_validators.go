@@ -75,15 +75,30 @@ func validateControllerNames(plan *Plan) error {
 // The metallb addon rejects a bad range too, but only after the earlier
 // addons are enabled, and concierge retries it for five minutes first.
 func validateMetalLBIPRange(plan *Plan) error {
-	ipRange := cmp.Or(plan.config.Overrides.MetalLBIPRange, plan.config.Providers.MicroK8s.MetalLBIPRange)
-	if ipRange == "" || !slices.ContainsFunc(plan.Providers, func(p providers.Provider) bool { return p.Name() == "microk8s" }) {
+	if !slices.ContainsFunc(plan.Providers, func(p providers.Provider) bool { return p.Name() == "microk8s" }) {
 		return nil
 	}
 
+	var ipRanges []string
+	if r := cmp.Or(plan.config.Overrides.MetalLBIPRange, plan.config.Providers.MicroK8s.MetalLBIPRange); r != "" {
+		ipRanges = append(ipRanges, r)
+	}
+	// A range in the addons list ("metallb:<range>") is used as is unless the
+	// override replaces it, so it's only worth checking without an override.
+	if plan.config.Overrides.MetalLBIPRange == "" {
+		for _, addon := range plan.config.Providers.MicroK8s.Addons {
+			if r, ok := strings.CutPrefix(addon, "metallb:"); ok {
+				ipRanges = append(ipRanges, r)
+			}
+		}
+	}
+
 	// Accept what the addon accepts: a comma-separated list of ranges and CIDRs.
-	for item := range strings.SplitSeq(ipRange, ",") {
-		if !validMetalLBIPRangeItem(item) {
-			return fmt.Errorf("invalid MetalLB IP range %q: %q is not a range (<start>-<end>) or a CIDR", ipRange, item)
+	for _, ipRange := range ipRanges {
+		for item := range strings.SplitSeq(ipRange, ",") {
+			if !validMetalLBIPRangeItem(item) {
+				return fmt.Errorf("invalid MetalLB IP range %q: %q is not a range (<start>-<end>) or a CIDR", ipRange, item)
+			}
 		}
 	}
 
