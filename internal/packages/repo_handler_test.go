@@ -124,13 +124,30 @@ func TestRepoHandlerMissingPPA(t *testing.T) {
 	sys.MockCommandReturn(launchpadKeyCommand, nil, fmt.Errorf("exit status 22"))
 
 	repos := map[string]config.RepositoryConfig{"deadsnakes": testRepos["deadsnakes"]}
-	if err := NewRepoHandler(sys, repos).Prepare(); err == nil {
-		t.Fatal("expected an error, got nil")
+	err := NewRepoHandler(sys, repos).Prepare()
+	if err == nil || !strings.Contains(err.Error(), "check that the PPA exists") {
+		t.Fatalf("expected an error about the PPA not existing, got: %v", err)
 	}
 
 	if !reflect.DeepEqual([]string{launchpadKeyCommand}, sys.ExecutedCommands) {
 		t.Fatalf("expected a single download attempt, got: %v", sys.ExecutedCommands)
 	}
+	if len(sys.CreatedFiles) != 0 {
+		t.Fatalf("expected no files written, got: %v", sys.CreatedFiles)
+	}
+}
+
+func TestRepoHandlerMissingKey(t *testing.T) {
+	sys := system.NewMockSystem()
+	sys.MockFile("/etc/os-release", []byte("VERSION_CODENAME=noble\n"))
+	sys.MockCommandReturn("curl -fsL --proto =https --max-time 30 --retry 10 --retry-connrefused --retry-max-time 60 https://apt.releases.hashicorp.com/gpg", nil, fmt.Errorf("exit status 22"))
+
+	repos := map[string]config.RepositoryConfig{"hashicorp": testRepos["hashicorp"]}
+	err := NewRepoHandler(sys, repos).Prepare()
+	if err == nil || !strings.Contains(err.Error(), "check its key url") {
+		t.Fatalf("expected an error about the key url, got: %v", err)
+	}
+
 	if len(sys.CreatedFiles) != 0 {
 		t.Fatalf("expected no files written, got: %v", sys.CreatedFiles)
 	}

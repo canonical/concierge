@@ -132,7 +132,11 @@ func (h *RepoHandler) addRepo(name string, repo config.RepositoryConfig) error {
 	cmd.ReadOnly = true
 	key, err := h.system.Run(cmd)
 	if err != nil {
-		return fmt.Errorf("failed to download signing key from '%s': %w", repo.Key, err)
+		hint := "check its key url"
+		if repo.PPA != "" {
+			hint = "check that the PPA exists"
+		}
+		return fmt.Errorf("failed to download signing key from '%s', %s: %w", repo.Key, hint, err)
 	}
 	if repo.PPA != "" {
 		// Launchpad returns the armored key as a JSON string.
