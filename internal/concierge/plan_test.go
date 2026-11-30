@@ -27,6 +27,7 @@ func TestPlanRepositoriesWrapDebs(t *testing.T) {
 	expected := []string{
 		keyCommand,
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --error-on=any -o Dir::Etc::sourcelist=" + sourcesFile + " -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0",
+		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --print-uris",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold terraform",
 	}

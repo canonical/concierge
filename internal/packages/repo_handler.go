@@ -171,6 +171,15 @@ func (h *RepoHandler) addRepo(name string, repo config.RepositoryConfig) error {
 		err = fmt.Errorf("apt cannot use the repository, %s: %w", hint, err)
 		return errors.Join(err, h.system.RemovePath(path))
 	}
+
+	// The update above can't see a clash with the host's sources, such as the
+	// same url with another Signed-By. --print-uris parses them without downloading.
+	cmd = aptCommand("update", "--print-uris")
+	_, err = system.RunExclusive(h.system, cmd)
+	if err != nil {
+		err = fmt.Errorf("apt cannot read the host's sources with this repository added, check for a conflicting entry such as the same url with another Signed-By: %w", err)
+		return errors.Join(err, h.system.RemovePath(path))
+	}
 	return nil
 }
 

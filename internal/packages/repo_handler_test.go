@@ -17,6 +17,8 @@ const launchpadKey = `"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQINBGO9\n-----EN
 
 const launchpadKeyCommand = "curl -fsL --proto =https --max-time 30 --retry 10 --retry-connrefused --retry-max-time 60 'https://api.launchpad.net/devel/~deadsnakes/+archive/ubuntu/ppa?ws.op=getSigningKeyData'"
 
+const printURIsCommand = "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --print-uris"
+
 const testKeyFile = `Signed-By:
  -----BEGIN PGP PUBLIC KEY BLOCK-----
  .
@@ -46,8 +48,10 @@ func TestRepoHandlerPrepare(t *testing.T) {
 	expectedCommands := []string{
 		launchpadKeyCommand,
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --error-on=any -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/concierge-deadsnakes.sources -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0",
+		printURIsCommand,
 		"curl -fsL --proto =https --max-time 30 --retry 10 --retry-connrefused --retry-max-time 60 https://apt.releases.hashicorp.com/gpg",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --error-on=any -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/concierge-hashicorp.sources -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0",
+		printURIsCommand,
 	}
 	if !reflect.DeepEqual(expectedCommands, sys.ExecutedCommands) {
 		t.Fatalf("expected: %v, got: %v", expectedCommands, sys.ExecutedCommands)
@@ -94,6 +98,25 @@ func TestRepoHandlerBadRepositoryRemoved(t *testing.T) {
 	}
 
 	expectedRemoved := []string{"/etc/apt/sources.list.d/concierge-hashicorp.sources"}
+	if !reflect.DeepEqual(expectedRemoved, sys.RemovedPaths) {
+		t.Fatalf("expected: %v, got: %v", expectedRemoved, sys.RemovedPaths)
+	}
+}
+
+func TestRepoHandlerConflictingSourceRemoved(t *testing.T) {
+	sys := system.NewMockSystem()
+	sys.MockFile("/etc/os-release", []byte("VERSION_CODENAME=noble\n"))
+	sys.MockCommandReturn(launchpadKeyCommand, []byte(launchpadKey), nil)
+	// apt exits 100 when two sources set different Signed-By values for the same url.
+	sys.MockCommandReturn(printURIsCommand, nil, fmt.Errorf("exit status 100"))
+
+	repos := map[string]config.RepositoryConfig{"deadsnakes": testRepos["deadsnakes"]}
+	err := NewRepoHandler(sys, repos).Prepare()
+	if err == nil || !strings.Contains(err.Error(), "check for a conflicting entry") {
+		t.Fatalf("expected an error about a conflicting source, got: %v", err)
+	}
+
+	expectedRemoved := []string{"/etc/apt/sources.list.d/concierge-deadsnakes.sources"}
 	if !reflect.DeepEqual(expectedRemoved, sys.RemovedPaths) {
 		t.Fatalf("expected: %v, got: %v", expectedRemoved, sys.RemovedPaths)
 	}
