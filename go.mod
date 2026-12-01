@@ -4,11 +4,11 @@ go 1.27.4
 
 require (
 	github.com/canonical/x-go v0.0.0-20230522092633-7947a7587f5b
-	github.com/sethvargo/go-retry v0.5.0
+	github.com/sethvargo/go-retry v0.7.0
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
-	golang.org/x/sync v0.24.0
-	golang.org/x/sys v0.49.0
+	github.com/spf13/pflag v1.1.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
