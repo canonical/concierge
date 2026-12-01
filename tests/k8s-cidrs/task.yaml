@@ -18,6 +18,20 @@ execute: |
   sudo k8s kubectl get service kubernetes -n default -o jsonpath='{.spec.clusterIP}' | MATCH '^10\.152\.184\.1$'
 
   # Pods get addresses from the configured range.
+  # The node is Ready as soon as there's any CNI config, and GitHub runners
+  # have podman's (10.88.0.0/16) in /etc/cni/net.d, so a pod started before
+  # Cilium is up gets a podman bridge address. Wait for Cilium first.
+  for i in $(seq 30); do
+    if sudo k8s kubectl -n kube-system rollout status daemonset/cilium --timeout=10s; then
+      break
+    fi
+    if [[ $i -eq 30 ]]; then
+      ls -l /etc/cni/net.d
+      exit 1
+    fi
+    sleep 10
+  done
+
   sudo k8s kubectl run cidr-test --image=busybox:latest --restart=Never --command -- sleep 3600
   if ! sudo k8s kubectl wait --for=condition=Ready pod/cidr-test --timeout=300s; then
     sudo k8s kubectl describe pod cidr-test
