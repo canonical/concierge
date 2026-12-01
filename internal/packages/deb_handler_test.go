@@ -111,3 +111,12 @@ func TestDebHandlerLogsWithoutVersionOnUnexpectedOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestDebVersionQueryFailureIsExpected(t *testing.T) {
+	// A failed lookup must not be dumped to the terminal after a successful
+	// install. This is what dpkg-query prints for a spec apt accepted.
+	output := []byte("dpkg-query: no packages found matching cowsay=3.03+dfsg2-8\n")
+	if !versionQuery("cowsay=3.03+dfsg2-8").IsExpectedError(output) {
+		t.Fatal("expected a failed dpkg-query lookup to be an expected error")
+	}
+}

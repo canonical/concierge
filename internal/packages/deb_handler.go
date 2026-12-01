@@ -126,12 +126,21 @@ func (h *DebHandler) logInstalled(d *Deb) {
 	slog.Info("Installed apt package", attrs...)
 }
 
+// versionQuery returns the read-only command that asks dpkg for the
+// installed version of the named deb.
+func versionQuery(name string) *system.Command {
+	cmd := system.NewCommand("dpkg-query", []string{"--show", "--showformat=${Version}", name})
+	cmd.ReadOnly = true
+	// The lookup is best effort: apt accepts specs that dpkg-query doesn't,
+	// such as "pkg=version" or a path to a .deb, so a failure is expected
+	// and is logged at debug level rather than dumped to the terminal.
+	cmd.ExpectedError = `.*`
+	return cmd
+}
+
 // installedVersion returns the version of the deb that dpkg has installed.
 func (h *DebHandler) installedVersion(d *Deb) (string, error) {
-	cmd := system.NewCommand("dpkg-query", []string{"--show", "--showformat=${Version}", d.Name})
-	cmd.ReadOnly = true
-
-	output, err := h.system.Run(cmd)
+	output, err := h.system.Run(versionQuery(d.Name))
 	if err != nil {
 		return "", fmt.Errorf("failed to query version of apt package '%s': %w", d.Name, err)
 	}
