@@ -1,0 +1,20 @@
+# .readthedocs.yaml
+# Read the Docs configuration file
+# See https://docs.readthedocs.io/en/stable/config-file/v2.html for details
+
+# The 1.5 branch has no documentation site: the docs are built from main.
+# Read the Docs still builds pull requests to this branch, and the project
+# reads its configuration from this path, so without this file those builds
+# fail. Exiting with 183 cancels the build, and Read the Docs reports a
+# pull request build cancelled this way to GitHub as successful.
+
+# Required
+version: 2
+
+build:
+  os: ubuntu-22.04
+  tools:
+    python: "3.12"
+  jobs:
+    post_checkout:
+    - exit 183
