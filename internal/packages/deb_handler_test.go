@@ -21,9 +21,9 @@ func TestDebHandlerCommands(t *testing.T) {
 			[]string{
 				"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 				"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold cowsay",
-				"dpkg-query --show '--showformat=${Version}' cowsay",
+				"dpkg-query --show '--showformat=${Version}\\n' cowsay",
 				"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold python3-venv",
-				"dpkg-query --show '--showformat=${Version}' python3-venv",
+				"dpkg-query --show '--showformat=${Version}\\n' python3-venv",
 			},
 		},
 		{
@@ -55,7 +55,7 @@ func TestDebHandlerLogsInstalledVersion(t *testing.T) {
 	logs := captureLogs(t)
 
 	sys := system.NewMockSystem()
-	sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}' cowsay", []byte("3.03+dfsg2-8\n"), nil)
+	sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}\\n' cowsay", []byte("3.03+dfsg2-8\n"), nil)
 
 	err := NewDebHandler(sys, []*Deb{NewDeb("cowsay")}).Prepare()
 	if err != nil {
@@ -72,7 +72,7 @@ func TestDebHandlerLogsWithoutVersionWhenLookupFails(t *testing.T) {
 	logs := captureLogs(t)
 
 	sys := system.NewMockSystem()
-	sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}' cowsay", nil, fmt.Errorf("dpkg-query failed"))
+	sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}\\n' cowsay", nil, fmt.Errorf("dpkg-query failed"))
 
 	err := NewDebHandler(sys, []*Deb{NewDeb("cowsay")}).Prepare()
 	if err != nil {
@@ -90,6 +90,7 @@ func TestDebHandlerLogsWithoutVersionOnUnexpectedOutput(t *testing.T) {
 		"empty":            "",
 		"stderr mixed in":  "dpkg-query: warning: something odd\n3.03+dfsg2-8\n",
 		"several versions": "3.03+dfsg2-8 3.03+dfsg2-9",
+		"several lines":    "2.39-0ubuntu8\n2.39-0ubuntu8\n",
 	}
 
 	for name, output := range tests {
@@ -97,7 +98,7 @@ func TestDebHandlerLogsWithoutVersionOnUnexpectedOutput(t *testing.T) {
 			logs := captureLogs(t)
 
 			sys := system.NewMockSystem()
-			sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}' cowsay", []byte(output), nil)
+			sys.MockCommandReturn("dpkg-query --show '--showformat=${Version}\\n' cowsay", []byte(output), nil)
 
 			err := NewDebHandler(sys, []*Deb{NewDeb("cowsay")}).Prepare()
 			if err != nil {

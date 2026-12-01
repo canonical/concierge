@@ -129,7 +129,7 @@ func (h *DebHandler) logInstalled(d *Deb) {
 // versionQuery returns the read-only command that asks dpkg for the
 // installed version of the named deb.
 func versionQuery(name string) *system.Command {
-	cmd := system.NewCommand("dpkg-query", []string{"--show", "--showformat=${Version}", name})
+	cmd := system.NewCommand("dpkg-query", []string{"--show", "--showformat=${Version}\\n", name})
 	cmd.ReadOnly = true
 	// The lookup is best effort: apt accepts specs that dpkg-query doesn't,
 	// such as "pkg=version" or a path to a .deb, so a failure is expected
@@ -145,8 +145,11 @@ func (h *DebHandler) installedVersion(d *Deb) (string, error) {
 		return "", fmt.Errorf("failed to query version of apt package '%s': %w", d.Name, err)
 	}
 
-	// The command's stderr is mixed into its output, so only trust a single
-	// token: Debian versions never contain whitespace.
+	// Each matching package gets its own line, so a name that matches more
+	// than one (a glob, or a package installed for two architectures) can't
+	// glue its versions together. The command's stderr is mixed into its
+	// output, so only trust exactly one line holding a single token: Debian
+	// versions never contain whitespace.
 	version := strings.TrimSpace(string(output))
 	if version == "" || strings.ContainsAny(version, " \t\r\n") {
 		return "", fmt.Errorf("unexpected dpkg-query output for apt package '%s': %q", d.Name, output)

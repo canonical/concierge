@@ -91,7 +91,7 @@ func TestK8sPrepareCommands(t *testing.T) {
 		"which iptables",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold iptables",
-		"dpkg-query --show '--showformat=${Version}' iptables",
+		"dpkg-query --show '--showformat=${Version}\\n' iptables",
 		fmt.Sprintf("snap install k8s --channel %s", defaultK8sChannel),
 		"snap install kubectl --channel stable",
 		"iptables -P FORWARD ACCEPT",
