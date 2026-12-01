@@ -22,9 +22,10 @@ import (
 const defaultK8sChannel = "1.32-classic/stable"
 
 // k8sBootstrapConfigPath is where concierge writes the `k8s bootstrap --file`
-// config when registry credentials are configured. It is under the snap's
-// common directory so that strictly confined k8s can read it too, and it is
-// removed as soon as bootstrap has run, because it holds the credentials.
+// config when registry credentials or pod/service CIDRs are configured. It is
+// under the snap's common directory so that strictly confined k8s can read it
+// too, and it is removed as soon as bootstrap has run, because it can hold the
+// credentials.
 const k8sBootstrapConfigPath = "/var/snap/k8s/common/concierge-bootstrap.yaml"
 
 // NewK8s constructs a new K8s provider instance.
@@ -44,6 +45,8 @@ func NewK8s(r system.Worker, config *config.Config) *K8s {
 	return &K8s{
 		Channel:              cmp.Or(channel, defaultK8sChannel),
 		Features:             config.Providers.K8s.Features,
+		PodCIDR:              config.Providers.K8s.PodCIDR,
+		ServiceCIDR:          config.Providers.K8s.ServiceCIDR,
 		ImageRegistry:        config.Providers.K8s.ImageRegistry,
 		ImageRegistries:      config.Providers.K8s.ImageRegistries,
 		bootstrap:            config.Providers.K8s.Bootstrap,
@@ -67,8 +70,12 @@ type K8s struct {
 	// Channel is the channel requested in the config or overrides, otherwise
 	// defaultK8sChannel. An existing install that wasn't given a channel
 	// stays on the one it's tracking, whatever this says.
-	Channel       string
-	Features      map[string]map[string]string
+	Channel  string
+	Features map[string]map[string]string
+	// PodCIDR and ServiceCIDR are only applied when concierge bootstraps the
+	// cluster; empty means k8s's default.
+	PodCIDR       string
+	ServiceCIDR   string
 	ImageRegistry config.ImageRegistryConfig
 	// ImageRegistries holds the image-registries entries. Mirrors are written
 	// to containerd's hosts directory before bootstrap; credentials are passed
@@ -256,10 +263,16 @@ func (k *K8s) init() error {
 		if err != nil {
 			return err
 		}
-	} else if hasRegistryAuth(k.ImageRegistries) {
-		// k8s only takes extra containerd config at bootstrap (or join), so
-		// credentials can't be changed on a cluster that already exists.
-		slog.Warn("K8s is already bootstrapped; image-registries credentials are only applied at bootstrap, so any changes since then are not applied")
+	} else {
+		// k8s only takes extra containerd config and the cluster's CIDRs at
+		// bootstrap (or join), so they can't be changed on a cluster that
+		// already exists.
+		if hasRegistryAuth(k.ImageRegistries) {
+			slog.Warn("K8s is already bootstrapped; image-registries credentials are only applied at bootstrap, so any changes since then are not applied")
+		}
+		if k.PodCIDR != "" || k.ServiceCIDR != "" {
+			slog.Warn("K8s is already bootstrapped; pod-cidr and service-cidr are only applied at bootstrap, so the cluster keeps the ranges it has", "pod-cidr", k.PodCIDR, "service-cidr", k.ServiceCIDR)
+		}
 	}
 
 	cmd := system.NewCommand("k8s", []string{"status", "--wait-ready", "--timeout", "270s"})
@@ -269,13 +282,16 @@ func (k *K8s) init() error {
 }
 
 // bootstrapCluster runs `k8s bootstrap`, passing any image-registries
-// credentials in a bootstrap config file. A file replaces k8s's default
-// bootstrap config, so it also enables the features a plain bootstrap does.
+// credentials and pod/service CIDRs in a bootstrap config file. A file
+// replaces k8s's default bootstrap config, so it also enables the features a
+// plain bootstrap does. The CIDRs are the configured ones, or replacements for
+// k8s's defaults if those overlap the host's networks; see clusterCIDRs.
 func (k *K8s) bootstrapCluster() error {
 	args := []string{"bootstrap"}
 
-	if hasRegistryAuth(k.ImageRegistries) {
-		contents, err := buildK8sBootstrapConfig(k.ImageRegistries)
+	podCIDR, serviceCIDR := k.clusterCIDRs()
+	if hasRegistryAuth(k.ImageRegistries) || podCIDR != "" || serviceCIDR != "" {
+		contents, err := buildK8sBootstrapConfig(k.ImageRegistries, podCIDR, serviceCIDR)
 		if err != nil {
 			return fmt.Errorf("failed to build bootstrap config: %w", err)
 		}
@@ -292,7 +308,7 @@ func (k *K8s) bootstrapCluster() error {
 	return err
 }
 
-// removeBootstrapConfig removes the bootstrap config file, which holds
+// removeBootstrapConfig removes the bootstrap config file, which can hold
 // registry credentials.
 func (k *K8s) removeBootstrapConfig() {
 	if err := k.system.RemovePath(k8sBootstrapConfigPath); err != nil {
@@ -301,9 +317,9 @@ func (k *K8s) removeBootstrapConfig() {
 }
 
 // buildK8sBootstrapConfig generates a `k8s bootstrap --file` config that
-// enables the same features as a plain `k8s bootstrap` and adds containerd
-// registry credentials.
-func buildK8sBootstrapConfig(registries []config.RegistryConfig) ([]byte, error) {
+// enables the same features as a plain `k8s bootstrap`, adds any containerd
+// registry credentials, and sets the pod and service CIDRs if given.
+func buildK8sBootstrapConfig(registries []config.RegistryConfig, podCIDR, serviceCIDR string) ([]byte, error) {
 	enabled := map[string]any{"enabled": true}
 	bootstrapConfig := map[string]any{
 		"cluster-config": map[string]any{
@@ -312,7 +328,9 @@ func buildK8sBootstrapConfig(registries []config.RegistryConfig) ([]byte, error)
 			"gateway":       enabled,
 			"local-storage": enabled,
 		},
-		"extra-node-containerd-config": map[string]any{
+	}
+	if hasRegistryAuth(registries) {
+		bootstrapConfig["extra-node-containerd-config"] = map[string]any{
 			"plugins": map[string]any{
 				"io.containerd.grpc.v1.cri": map[string]any{
 					"registry": map[string]any{
@@ -320,7 +338,13 @@ func buildK8sBootstrapConfig(registries []config.RegistryConfig) ([]byte, error)
 					},
 				},
 			},
-		},
+		}
+	}
+	if podCIDR != "" {
+		bootstrapConfig["pod-cidr"] = podCIDR
+	}
+	if serviceCIDR != "" {
+		bootstrapConfig["service-cidr"] = serviceCIDR
 	}
 	return yaml.Marshal(bootstrapConfig)
 }

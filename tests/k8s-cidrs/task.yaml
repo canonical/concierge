@@ -1,0 +1,32 @@
+summary: Test K8s with custom pod and service CIDRs
+
+systems:
+  - ubuntu-24.04
+
+execute: |
+  pushd "${SPREAD_PATH}/${SPREAD_TASK}"
+
+  "$SPREAD_PATH"/concierge --trace prepare
+
+  # The bootstrap config that carried the CIDRs was removed.
+  test ! -e /var/snap/k8s/common/concierge-bootstrap.yaml
+
+  sudo k8s status --wait-ready
+
+  # Services get addresses from the configured range: the API server's
+  # service takes the first one.
+  sudo k8s kubectl get service kubernetes -n default -o jsonpath='{.spec.clusterIP}' | MATCH '^10\.152\.184\.1$'
+
+  # Pods get addresses from the configured range.
+  sudo k8s kubectl run cidr-test --image=busybox:latest --restart=Never --command -- sleep 3600
+  if ! sudo k8s kubectl wait --for=condition=Ready pod/cidr-test --timeout=300s; then
+    sudo k8s kubectl describe pod cidr-test
+    exit 1
+  fi
+  sudo k8s kubectl get pod cidr-test -o jsonpath='{.status.podIP}' | MATCH '^10\.100\.'
+  sudo k8s kubectl delete pod cidr-test --wait=false
+
+restore: |
+  if [[ -z "${CI:-}" ]]; then
+    "$SPREAD_PATH"/concierge --trace restore
+  fi

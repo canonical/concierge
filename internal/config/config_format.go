@@ -138,15 +138,21 @@ type microk8sConfig struct {
 
 // k8sConfig represents how K8s should be configured on the host.
 type k8sConfig struct {
-	Enable               bool                         `yaml:"enable"`
-	Bootstrap            bool                         `yaml:"bootstrap"`
-	ControllerName       string                       `yaml:"controller-name"`
-	Channel              string                       `yaml:"channel"`
-	Features             map[string]map[string]string `yaml:"features"`
-	ImageRegistry        ImageRegistryConfig          `yaml:"image-registry"`
-	ImageRegistries      []RegistryConfig             `yaml:"image-registries"`
-	ModelDefaults        map[string]string            `yaml:"model-defaults"`
-	BootstrapConstraints map[string]string            `yaml:"bootstrap-constraints"`
+	Enable         bool                         `yaml:"enable"`
+	Bootstrap      bool                         `yaml:"bootstrap"`
+	ControllerName string                       `yaml:"controller-name"`
+	Channel        string                       `yaml:"channel"`
+	Features       map[string]map[string]string `yaml:"features"`
+	// PodCIDR and ServiceCIDR are passed to `k8s bootstrap`, which is the
+	// only time they can be set. Each is a CIDR, or an IPv4 and an IPv6 CIDR
+	// separated by a comma for dual-stack. When empty, k8s's defaults are
+	// used.
+	PodCIDR              string              `yaml:"pod-cidr"`
+	ServiceCIDR          string              `yaml:"service-cidr"`
+	ImageRegistry        ImageRegistryConfig `yaml:"image-registry"`
+	ImageRegistries      []RegistryConfig    `yaml:"image-registries"`
+	ModelDefaults        map[string]string   `yaml:"model-defaults"`
+	BootstrapConstraints map[string]string   `yaml:"bootstrap-constraints"`
 }
 
 // SnapConfig represents the configuration for a specific snap to be installed.

@@ -92,6 +92,12 @@ providers:
     features:
       <feature>:
         <key>: <value>
+    # (Optional) Address ranges for pods and services, applied only when
+    # Concierge bootstraps the cluster. If omitted, Canonical Kubernetes'
+    # defaults are used, unless they overlap the machine's networks. See
+    # "Pod and service CIDRs".
+    pod-cidr: <cidr>
+    service-cidr: <cidr>
     image-registry:
       url: <url>
       username: <username>
@@ -195,3 +201,35 @@ Concierge writes a containerd `hosts.toml` file for each mirror. It adds credent
 `concierge restore` removes the mirror files and the credentials.
 
 `image-registry` is the older form, which configures a Docker Hub mirror. It sends the credentials as a fixed HTTP `Authorization` header, which doesn't work for registries such as `ghcr.io` that issue tokens. Use `image-registries` for those.
+
+(reference-configuration-k8s-cidrs)=
+## Pod and service CIDRs
+
+The `k8s` provider accepts `pod-cidr` and `service-cidr`, which set the address ranges that Canonical Kubernetes assigns to pods and to services. If they're not set, Canonical Kubernetes uses `10.1.0.0/16` for pods and `10.152.183.0/24` for services.
+
+A range shouldn't overlap a network the machine is on. Pods given addresses in an overlapping range can't reach that network, which can show up as cluster DNS or other pods failing at random. For example, GitHub-hosted runners are on `10.1.0.0/16`, the default pod range.
+
+When Concierge bootstraps the cluster, it checks each default range against the machine's IPv4 routes. If a default range overlaps one, and you haven't set that range, Concierge uses the first of these alternatives that overlaps neither the machine's routes nor the other range, and logs which it chose:
+
+| Setting | Default | Alternatives, in order |
+| :------ | :------ | :--------------------- |
+| `pod-cidr` | `10.1.0.0/16` | `10.100.0.0/16`, `10.200.0.0/16`, `172.30.0.0/16` |
+| `service-cidr` | `10.152.183.0/24` | `10.152.184.0/24`, `10.202.0.0/24`, `172.31.0.0/24` |
+
+If all the alternatives overlap too, Concierge logs a warning and uses the default. Routes that cover very large ranges, such as the default route, are ignored.
+
+Set `pod-cidr` or `service-cidr` to choose the range yourself. Concierge uses a range you set even if it overlaps one of the machine's routes, and logs a warning.
+
+Each value is a CIDR, or an IPv4 CIDR and an IPv6 CIDR separated by a comma for a dual-stack cluster. The pod and service ranges can't overlap. Concierge checks the values before installing anything.
+
+For example:
+
+```yaml
+providers:
+  k8s:
+    enable: true
+    bootstrap: true
+    pod-cidr: 10.100.0.0/16
+```
+
+Canonical Kubernetes only reads these ranges at bootstrap. If the cluster is already bootstrapped, Concierge logs a warning and the cluster keeps the ranges it has. To change them, run `concierge restore` and then `concierge prepare` again.
