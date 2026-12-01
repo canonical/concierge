@@ -131,6 +131,9 @@ func (h *DebHandler) logInstalled(d *Deb) {
 func versionQuery(name string) *system.Command {
 	cmd := system.NewCommand("dpkg-query", []string{"--show", "--showformat=${Version}\\n", name})
 	cmd.ReadOnly = true
+	// No timeout, unlike the snap version lookup: dpkg-query only reads the
+	// local dpkg database, so it doesn't wait on the network.
+
 	// The lookup is best effort: apt accepts specs that dpkg-query doesn't,
 	// such as "pkg=version" or a path to a .deb, so a failure is expected
 	// and is logged at debug level rather than dumped to the terminal.
