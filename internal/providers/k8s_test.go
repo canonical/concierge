@@ -95,6 +95,7 @@ func TestK8sPrepareCommands(t *testing.T) {
 		"snap install kubectl --channel stable",
 		"iptables -P FORWARD ACCEPT",
 		"systemctl is-active containerd.service",
+		"ip -json -4 route show table all",
 		"k8s bootstrap",
 		"k8s status --wait-ready --timeout 270s",
 		"k8s set load-balancer.l2-mode=true",
@@ -461,5 +462,99 @@ func TestK8sInstallSkipSnapRefresh(t *testing.T) {
 	}
 	if len(system.StoreLookups) != 0 {
 		t.Fatalf("expected no snap store lookups, got: %v", system.StoreLookups)
+	}
+}
+
+func TestK8sPrepareWithCIDRs(t *testing.T) {
+	tests := []struct {
+		name        string
+		podCIDR     string
+		serviceCIDR string
+		registries  []config.RegistryConfig
+		want        string
+	}{
+		{
+			name:    "pod CIDR only",
+			podCIDR: "10.100.0.0/16",
+			want: `cluster-config:
+    dns:
+        enabled: true
+    gateway:
+        enabled: true
+    local-storage:
+        enabled: true
+    network:
+        enabled: true
+pod-cidr: 10.100.0.0/16
+`,
+		},
+		{
+			name:        "both CIDRs and registry credentials",
+			podCIDR:     "10.100.0.0/16,fd01::/108",
+			serviceCIDR: "10.152.184.0/24",
+			registries:  requesterRegistries,
+			want: k8sRequesterBootstrapConfig + `pod-cidr: 10.100.0.0/16,fd01::/108
+service-cidr: 10.152.184.0/24
+`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.Channel = defaultK8sChannel
+			cfg.Providers.K8s.PodCIDR = tc.podCIDR
+			cfg.Providers.K8s.ServiceCIDR = tc.serviceCIDR
+			cfg.Providers.K8s.ImageRegistries = tc.registries
+
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+			sys.MockCommandReturn("k8s status", []byte("Error: The node is not part of a Kubernetes cluster."), fmt.Errorf("command error"))
+
+			ck8s := NewK8s(sys, cfg)
+			if err := ck8s.Prepare(); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := sys.CreatedFiles[k8sBootstrapConfigPath]; got != tc.want {
+				t.Fatalf("expected bootstrap config:\n%s\ngot:\n%s", tc.want, got)
+			}
+
+			bootstrap := "k8s bootstrap --file " + k8sBootstrapConfigPath
+			if !slices.Contains(sys.ExecutedCommands, bootstrap) {
+				t.Fatalf("expected %q to run, got: %v", bootstrap, sys.ExecutedCommands)
+			}
+
+			if !slices.Contains(sys.RemovedPaths, k8sBootstrapConfigPath) {
+				t.Fatalf("expected the bootstrap config to be removed, got: %v", sys.RemovedPaths)
+			}
+		})
+	}
+}
+
+func TestK8sPrepareWithCIDRsAlreadyBootstrapped(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.K8s.Channel = defaultK8sChannel
+	cfg.Providers.K8s.PodCIDR = "10.100.0.0/16"
+
+	sys := system.NewMockSystem()
+	sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+	logs := captureLogs(t)
+
+	ck8s := NewK8s(sys, cfg)
+	if err := ck8s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(logs.String(), "pod-cidr and service-cidr are only applied at bootstrap") {
+		t.Fatalf("expected a warning that the CIDRs weren't applied, got logs:\n%s", logs)
+	}
+	for _, cmd := range sys.ExecutedCommands {
+		if strings.HasPrefix(cmd, "k8s bootstrap") {
+			t.Fatalf("expected no bootstrap, got: %v", sys.ExecutedCommands)
+		}
+	}
+	if _, ok := sys.CreatedFiles[k8sBootstrapConfigPath]; ok {
+		t.Fatal("expected no bootstrap config for an existing cluster")
 	}
 }

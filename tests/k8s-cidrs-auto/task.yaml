@@ -1,0 +1,51 @@
+summary: Test that K8s avoids a default pod CIDR that overlaps the host's network
+
+systems:
+  - ubuntu-24.04
+
+prepare: |
+  # Put the host on k8s's default pod range, as GitHub-hosted runners are.
+  ip link add concierge-test type dummy
+  ip addr add 10.1.0.250/16 dev concierge-test
+  ip link set concierge-test up
+
+execute: |
+  pushd "${SPREAD_PATH}/${SPREAD_TASK}"
+
+  set -o pipefail
+  "$SPREAD_PATH"/concierge --trace prepare 2>&1 | tee prepare.log
+  MATCH 'default K8s pod-cidr overlaps a network the host is on' < prepare.log
+
+  sudo k8s status --wait-ready
+
+  # Pods get addresses from the first alternative range, and services keep
+  # the default range, which didn't overlap.
+  sudo k8s kubectl get service kubernetes -n default -o jsonpath='{.spec.clusterIP}' | MATCH '^10\.152\.183\.1$'
+
+  # The node is Ready as soon as there's any CNI config, and GitHub runners
+  # have podman's (10.88.0.0/16) in /etc/cni/net.d, so a pod started before
+  # Cilium is up gets a podman bridge address. Wait for Cilium first.
+  for i in $(seq 30); do
+    if sudo k8s kubectl -n kube-system rollout status daemonset/cilium --timeout=10s; then
+      break
+    fi
+    if [[ $i -eq 30 ]]; then
+      ls -l /etc/cni/net.d
+      exit 1
+    fi
+    sleep 10
+  done
+
+  sudo k8s kubectl run cidr-test --image=busybox:latest --restart=Never --command -- sleep 3600
+  if ! sudo k8s kubectl wait --for=condition=Ready pod/cidr-test --timeout=300s; then
+    sudo k8s kubectl describe pod cidr-test
+    exit 1
+  fi
+  sudo k8s kubectl get pod cidr-test -o jsonpath='{.status.podIP}' | MATCH '^10\.100\.'
+  sudo k8s kubectl delete pod cidr-test --wait=false
+
+restore: |
+  if [[ -z "${CI:-}" ]]; then
+    "$SPREAD_PATH"/concierge --trace restore
+  fi
+  ip link delete concierge-test 2>/dev/null || true
