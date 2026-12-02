@@ -207,7 +207,7 @@ Concierge writes a containerd `hosts.toml` file for each mirror. It adds credent
 
 The `k8s` provider accepts `pod-cidr` and `service-cidr`, which set the address ranges that Canonical Kubernetes assigns to pods and to services. If they're not set, Canonical Kubernetes uses `10.1.0.0/16` for pods and `10.152.183.0/24` for services.
 
-A range shouldn't overlap a network the machine is on. Pods given addresses in an overlapping range can't reach that network, which can show up as cluster DNS or other pods failing at random. For example, GitHub-hosted runners are on `10.1.0.0/16`, the default pod range.
+A range shouldn't overlap a network the machine is on. Pods given addresses in an overlapping range can't reach that network, which can show up as cluster DNS or other pods failing at random. For example, GitHub-hosted runners are on a network inside `10.1.0.0/16`, the default pod range.
 
 When Concierge bootstraps the cluster, it checks each default range against the machine's IPv4 routes. If a default range overlaps one, and you haven't set that range, Concierge uses the first of these alternatives that overlaps neither the machine's routes nor the other range, and logs which it chose:
 

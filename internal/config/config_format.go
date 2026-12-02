@@ -143,10 +143,8 @@ type k8sConfig struct {
 	ControllerName string                       `yaml:"controller-name"`
 	Channel        string                       `yaml:"channel"`
 	Features       map[string]map[string]string `yaml:"features"`
-	// PodCIDR and ServiceCIDR are passed to `k8s bootstrap`, which is the
-	// only time they can be set. Each is a CIDR, or an IPv4 and an IPv6 CIDR
-	// separated by a comma for dual-stack. When empty, k8s's defaults are
-	// used.
+	// PodCIDR and ServiceCIDR are passed to `k8s bootstrap`; empty means
+	// k8s's default.
 	PodCIDR              string              `yaml:"pod-cidr"`
 	ServiceCIDR          string              `yaml:"service-cidr"`
 	ImageRegistry        ImageRegistryConfig `yaml:"image-registry"`

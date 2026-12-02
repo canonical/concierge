@@ -14,7 +14,7 @@ import (
 // k8sPodCIDRCandidates are the pod CIDRs concierge considers when none is
 // configured, in order of preference. The first is k8s's own default; the
 // others are used only if it overlaps a network the host is on (for example,
-// GitHub-hosted runners are on 10.1.0.0/16).
+// GitHub-hosted runners are on a network inside 10.1.0.0/16).
 var k8sPodCIDRCandidates = []string{"10.1.0.0/16", "10.100.0.0/16", "10.200.0.0/16", "172.30.0.0/16"}
 
 // k8sServiceCIDRCandidates are the service CIDRs concierge considers when
