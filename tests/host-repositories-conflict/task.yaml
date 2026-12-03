@@ -1,0 +1,27 @@
+summary: Remove a repository that clashes with a source already on the host
+systems:
+  - ubuntu-24.04
+
+prepare: |
+  # The same PPA as concierge's, but with another Signed-By
+  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+  echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu $codename main" \
+    > /etc/apt/sources.list.d/deadsnakes-host.list
+
+execute: |
+  pushd "${SPREAD_PATH}/${SPREAD_TASK}"
+
+  if "$SPREAD_PATH"/concierge --trace prepare > prepare.log 2>&1; then
+    echo "expected prepare to fail on the clashing source"
+    exit 1
+  fi
+  MATCH "check for a conflicting entry" < prepare.log
+
+  # concierge removed its own file, so apt can read every source again
+  test ! -e /etc/apt/sources.list.d/concierge-deadsnakes.sources
+  apt-get update --print-uris > /dev/null
+
+  "$SPREAD_PATH"/concierge --trace restore
+
+restore: |
+  rm -f /etc/apt/sources.list.d/deadsnakes-host.list
