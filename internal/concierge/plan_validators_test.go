@@ -78,3 +78,61 @@ func TestControllerNameValidator(t *testing.T) {
 		}
 	}
 }
+
+func TestMetalLBIPRangeValidator(t *testing.T) {
+	system := system.NewMockSystem()
+
+	tests := []struct {
+		configured string
+		override   string
+		addons     []string
+		valid      bool
+	}{
+		{"", "", nil, true},
+		{"10.64.140.43-10.64.140.49", "", nil, true},
+		{"192.168.1.0/28", "", nil, true},
+		{"10.64.140.43-10.64.140.49,192.168.1.0/28", "", nil, true},
+		{"fd00::10-fd00::20", "", nil, true},
+		{"fd00::/120", "", nil, true},
+		{"10.64.140.43", "", nil, false},
+		{"10.64.140.49-10.64.140.43", "", nil, false},
+		{"10.64.140.43-fd00::20", "", nil, false},
+		{"10.64.140.43-10.64.140.300", "", nil, false},
+		{"10.64.140.43-10.64.140.49,", "", nil, false},
+		{"auto", "", nil, false},
+		// The override is what gets used, so it's what gets checked.
+		{"auto", "10.0.0.1-10.0.0.9", nil, true},
+		{"10.0.0.1-10.0.0.9", "auto", nil, false},
+		// A range in the addons list is checked too, unless the override
+		// replaces it.
+		{"", "", []string{"metallb:10.0.0.1-10.0.0.9"}, true},
+		{"", "", []string{"metallb:auto"}, false},
+		{"", "10.0.0.1-10.0.0.9", []string{"metallb:auto"}, true},
+		{"", "", []string{"metallb"}, true},
+	}
+
+	for _, tc := range tests {
+		cfg := &config.Config{}
+		cfg.Providers.MicroK8s.Enable = true
+		cfg.Providers.MicroK8s.MetalLBIPRange = tc.configured
+		cfg.Overrides.MetalLBIPRange = tc.override
+		cfg.Providers.MicroK8s.Addons = tc.addons
+
+		err := NewPlan(cfg, system).validate()
+		if tc.valid && err != nil {
+			t.Errorf("range %q (override %q, addons %q): unexpected error: %v", tc.configured, tc.override, tc.addons, err)
+		} else if !tc.valid && err == nil {
+			t.Errorf("range %q (override %q, addons %q): expected an error", tc.configured, tc.override, tc.addons)
+		}
+	}
+}
+
+func TestMetalLBIPRangeValidatorIgnoredWithoutMicroK8s(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.LXD.Enable = true
+	cfg.Overrides.MetalLBIPRange = "not a range"
+
+	if err := NewPlan(cfg, system.NewMockSystem()).validate(); err != nil {
+		t.Fatalf("unexpected error without MicroK8s: %v", err)
+	}
+}

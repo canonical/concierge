@@ -38,8 +38,8 @@ func RunExclusive(w Worker, c *Command) ([]byte, error) {
 // immediately without retrying.
 func RunWithRetries(w Worker, c *Command, maxDuration time.Duration) ([]byte, error) {
 	backoff := retry.NewExponential(1 * time.Second)
-	backoff = retry.WithMaxDuration(maxDuration, backoff)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), maxDuration)
+	defer cancel()
 
 	return retry.DoValue(ctx, backoff, func(ctx context.Context) ([]byte, error) {
 		output, err := w.Run(c)
