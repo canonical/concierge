@@ -15,9 +15,21 @@ import (
 	"github.com/canonical/concierge/internal/system"
 )
 
-// Default channel from which MicroK8s is installed, if it is not already
-// installed and the latest strict version cannot be determined.
-const defaultMicroK8sChannel = "1.32-strict/stable"
+// defaultMicroK8sChannel is the fallback for when the latest strict channel
+// cannot be determined: computeDefaultChannel asks snapd first, and only uses
+// this when there is no snapd, the store can't be reached, or no strict stable
+// channel is listed. What matters here is the floor, not the exact version.
+//
+// Do not move it below 1.34. The containerd AppArmor profile in older strict
+// channels has no network rules. On a kernel that mediates networking, such
+// as the GitHub runners' 6.17 kernel, that means containers are denied
+// from opening sockets (canonical/microk8s#5394). On a kernel with network_v9 mediation,
+// such as 26.04's 7.0 kernel, the profile doesn't load at all
+// ("apparmor_parser: Unable to replace cri-containerd.apparmor.d. Profile
+// doesn't conform to protocol"), so containerd never starts. On 26.04, 1.31,
+// 1.32 and 1.33 fail, 1.34 and 1.36 pass a full prepare, and 1.35 wasn't
+// tried.
+const defaultMicroK8sChannel = "1.36-strict/stable"
 
 // fallbackMetalLBIPRange is the range MetalLB is configured with when the
 // addons list has a bare "metallb" entry and no range is configured. It is
@@ -600,8 +612,10 @@ func (m *MicroK8s) setupKubectl() error {
 }
 
 // Try to compute the "correct" default channel. Concierge prefers that the 'strict'
-// variants are installed, so we filter available channels and sort descending by
-// version. If the list cannot be retrieved, default to a know good version.
+// variants are installed, so we take the first strict stable channel from the list,
+// which SnapChannels sorts in reverse string order (newest first, while every
+// strict track is 1.NN). If there is no such channel, or the list cannot be
+// retrieved, fall back to defaultMicroK8sChannel.
 func computeDefaultChannel(s system.Worker) string {
 	channels, err := s.SnapChannels("microk8s")
 	if err != nil {
