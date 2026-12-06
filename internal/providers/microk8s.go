@@ -21,7 +21,7 @@ import (
 // Do not move it below 1.34. The containerd AppArmor profile in older strict
 // channels has no network rules. On a kernel that mediates networking, such
 // as the GitHub runners' 6.17 kernel, that means containers are denied
-// sockets (canonical/microk8s#5394). On a kernel with network_v9 mediation,
+// from opening sockets (canonical/microk8s#5394). On a kernel with network_v9 mediation,
 // such as 26.04's 7.0 kernel, the profile doesn't load at all
 // ("apparmor_parser: Unable to replace cri-containerd.apparmor.d. Profile
 // doesn't conform to protocol"), so containerd never starts. On 26.04, 1.31,
