@@ -213,7 +213,9 @@ providers:
     # (Optional): A map of bootstrap-constraints to set when bootstrapping the Juju controller.
     bootstrap-constraints:
       <bootstrap-constraint>: <value>
-    # (Optional): Channel from which to install MicroK8s.
+    # (Optional): Channel for the `microk8s` snap. If omitted, a fresh install
+    # uses the latest strict stable channel, and an existing install stays on
+    # the channel it is tracking.
     channel: <channel>
     # (Optional): MicroK8s addons to enable.
     addons:
@@ -235,7 +237,9 @@ providers:
     enable: true | false
     # (Optional) Whether or not to bootstrap a controller onto K8s.
     bootstrap: true | false
-    # (Optional): Channel from which to install K8s.
+    # (Optional): Channel for the `k8s` snap. If omitted, a fresh install uses
+    # `1.32-classic/stable` (the Canonical Kubernetes LTS), and an existing
+    # install stays on the channel it is tracking.
     channel: <channel>
     # (Optional): A map of model-defaults to set when bootstrapping the Juju controller.
     model-defaults:
