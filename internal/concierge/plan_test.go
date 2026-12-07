@@ -30,6 +30,7 @@ func TestPlanRepositoriesWrapDebs(t *testing.T) {
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update --print-uris",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold terraform",
+		"dpkg-query --show '--showformat=${Version}\\n' terraform",
 	}
 	if !reflect.DeepEqual(expected, sys.ExecutedCommands) {
 		t.Fatalf("prepare: expected: %v, got: %v", expected, sys.ExecutedCommands)
