@@ -119,6 +119,7 @@ func TestJujuHandlerCommandsPresets(t *testing.T) {
 			preset: "machine",
 			expectedCommands: []string{
 				"snap install juju",
+				"sudo -u test-user juju version",
 				"sudo -u test-user juju show-controller concierge-lxd",
 				"sudo -u test-user -g lxd juju bootstrap localhost concierge-lxd --verbose --model-default automatically-retry-hooks=false --model-default test-mode=true",
 				"sudo -u test-user juju show-controller concierge-lxd --format json",
@@ -131,6 +132,7 @@ func TestJujuHandlerCommandsPresets(t *testing.T) {
 			preset: "microk8s",
 			expectedCommands: []string{
 				"snap install juju",
+				"sudo -u test-user juju version",
 				"sudo -u test-user juju show-controller concierge-microk8s",
 				"sudo -u test-user -g snap_microk8s juju bootstrap microk8s concierge-microk8s --verbose --model-default automatically-retry-hooks=false --model-default test-mode=true --config bootstrap-timeout=1800",
 				"sudo -u test-user juju show-controller concierge-microk8s --format json",
@@ -143,6 +145,7 @@ func TestJujuHandlerCommandsPresets(t *testing.T) {
 			preset: "k8s",
 			expectedCommands: []string{
 				"snap install juju",
+				"sudo -u test-user juju version",
 				"sudo -u test-user juju show-controller concierge-k8s",
 				"sudo -u test-user juju bootstrap k8s concierge-k8s --verbose --model-default automatically-retry-hooks=false --model-default test-mode=true --bootstrap-constraints root-disk=2G --config bootstrap-timeout=1800",
 				"sudo -u test-user juju show-controller concierge-k8s --format json",
@@ -369,6 +372,7 @@ func TestJujuHandlerWithControllerName(t *testing.T) {
 
 	expectedCommands := []string{
 		"snap install juju",
+		"sudo -u test-user juju version",
 		"sudo -u test-user juju show-controller dev-mirror",
 		"sudo -u test-user -g lxd juju bootstrap localhost dev-mirror --verbose",
 		"sudo -u test-user juju show-controller dev-mirror --format json",
@@ -448,8 +452,78 @@ func TestJujuPrepareDoesNotRecordNonBootstrappedProvider(t *testing.T) {
 		t.Fatalf("expected nothing recorded for a non-bootstrapped provider, got: %v", cfg.BootstrappedControllers)
 	}
 	for _, c := range system.ExecutedCommands {
-		if strings.Contains(c, "juju bootstrap") || strings.Contains(c, "show-controller") {
+		if strings.Contains(c, "juju bootstrap") || strings.Contains(c, "show-controller") || strings.Contains(c, "juju version") {
 			t.Fatalf("expected no bootstrap for a non-bootstrapped provider, commands: %v", system.ExecutedCommands)
+		}
+	}
+}
+
+// TestJujuCreatesClientSSHKeyBeforeBootstrapping ensures that one Juju command
+// has finished, so that the client's SSH key pair exists, before the providers
+// are bootstrapped in parallel.
+func TestJujuCreatesClientSSHKeyBeforeBootstrapping(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.LXD.Enable = true
+	cfg.Providers.LXD.Bootstrap = true
+	cfg.Providers.K8s.Enable = true
+	cfg.Providers.K8s.Bootstrap = true
+
+	system := system.NewMockSystem()
+	for _, name := range []string{"concierge-lxd", "concierge-k8s"} {
+		system.MockCommandReturn(
+			"sudo -u test-user juju show-controller "+name,
+			[]byte("ERROR controller "+name+" not found"),
+			fmt.Errorf("Test error"),
+		)
+	}
+
+	handler := NewJujuHandler(cfg, system, []providers.Provider{
+		providers.NewLXD(system, cfg),
+		providers.NewK8s(system, cfg),
+	})
+	if err := handler.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	var jujuCommands []string
+	for _, c := range system.ExecutedCommands {
+		if strings.Contains(c, " juju ") {
+			jujuCommands = append(jujuCommands, c)
+		}
+	}
+
+	const version = "sudo -u test-user juju version"
+	if len(jujuCommands) == 0 || jujuCommands[0] != version {
+		t.Fatalf("expected '%s' before any other juju command, got: %v", version, jujuCommands)
+	}
+	if slices.Contains(jujuCommands[1:], version) {
+		t.Fatalf("expected '%s' to run once, got: %v", version, jujuCommands)
+	}
+	for _, name := range []string{"concierge-lxd", "concierge-k8s"} {
+		if !slices.ContainsFunc(jujuCommands, func(c string) bool {
+			return strings.Contains(c, "juju bootstrap") && strings.Contains(c, name)
+		}) {
+			t.Fatalf("expected a bootstrap of '%s', got: %v", name, jujuCommands)
+		}
+	}
+}
+
+// TestJujuDoesNotBootstrapWithoutClientSSHKey ensures no provider is
+// bootstrapped when the command that creates the client's SSH key pair fails.
+func TestJujuDoesNotBootstrapWithoutClientSSHKey(t *testing.T) {
+	system, handler, err := setupHandlerWithPreset("machine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	system.MockCommandReturn("sudo -u test-user juju version", nil, fmt.Errorf("Test error"))
+
+	err = handler.Prepare()
+	if err == nil || !strings.Contains(err.Error(), "client SSH key") {
+		t.Fatalf("expected an error about the client SSH key, got: %v", err)
+	}
+	for _, c := range system.ExecutedCommands {
+		if strings.Contains(c, "juju bootstrap") || strings.Contains(c, "show-controller") {
+			t.Fatalf("expected no bootstrap, commands: %v", system.ExecutedCommands)
 		}
 	}
 }
@@ -523,6 +597,7 @@ func TestJujuBootstrapExistingControllerSameCloud(t *testing.T) {
 
 	expectedCommands := []string{
 		"snap install juju",
+		"sudo -u test-user juju version",
 		"sudo -u test-user juju show-controller concierge-lxd",
 		"sudo -u test-user juju show-controller concierge-lxd --format json",
 	}
@@ -891,6 +966,7 @@ func TestJujuHandlerWithAgentVersion(t *testing.T) {
 
 	expectedCommands := []string{
 		"snap install juju",
+		"sudo -u test-user juju version",
 		"sudo -u test-user juju show-controller concierge-lxd",
 		"sudo -u test-user -g lxd juju bootstrap localhost concierge-lxd --verbose --agent-version 3.6.2 --model-default automatically-retry-hooks=false --model-default test-mode=true",
 		"sudo -u test-user juju show-controller concierge-lxd --format json",
@@ -931,6 +1007,7 @@ func TestJujuHandlerWithExtraBootstrapArgs(t *testing.T) {
 
 	expectedCommands := []string{
 		"snap install juju",
+		"sudo -u test-user juju version",
 		"sudo -u test-user juju show-controller concierge-lxd",
 		"sudo -u test-user -g lxd juju bootstrap localhost concierge-lxd --verbose --model-default automatically-retry-hooks=false --model-default test-mode=true --config idle-connection-timeout=90s",
 		"sudo -u test-user juju show-controller concierge-lxd --format json",

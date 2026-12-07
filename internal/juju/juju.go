@@ -196,6 +196,12 @@ func (j *JujuHandler) writeCredentials() error {
 // bootstrap iterates over the set of configured providers, and bootstraps each of
 // them in parallel with a unique controller name.
 func (j *JujuHandler) bootstrap() error {
+	if slices.ContainsFunc(j.providers, providers.Provider.Bootstrap) {
+		if err := j.createClientSSHKey(); err != nil {
+			return err
+		}
+	}
+
 	var eg errgroup.Group
 
 	for _, provider := range j.providers {
@@ -206,6 +212,18 @@ func (j *JujuHandler) bootstrap() error {
 		return err
 	}
 
+	return nil
+}
+
+// createClientSSHKey makes Juju create the client's SSH key pair, if there
+// isn't one yet. Any Juju command creates the pair when it is missing, and two
+// Juju 4 commands that do so at the same time can leave a private key that
+// doesn't match the public key, which breaks bootstrapping on machine clouds.
+func (j *JujuHandler) createClientSSHKey() error {
+	cmd := system.NewCommandAs(j.system.User().Username, "", "juju", []string{"version"})
+	if _, err := j.system.Run(cmd); err != nil {
+		return fmt.Errorf("failed to run 'juju version' to create the client SSH key: %w", err)
+	}
 	return nil
 }
 
