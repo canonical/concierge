@@ -42,6 +42,26 @@ type Provider interface {
 	BootstrapConstraints() map[string]string
 }
 
+// installedChannel returns the channel an installed snap is tracking when no
+// channel was requested for it, because the snap handler then leaves it on that
+// channel rather than moving it to the default. Otherwise, it returns "".
+func installedChannel(w system.Worker, snap *system.Snap) (string, error) {
+	if snap.Channel != "" {
+		return "", nil
+	}
+
+	info, err := w.SnapInfo(snap.Name, snap.DefaultChannel)
+	if err != nil {
+		return "", fmt.Errorf("failed to lookup snap details: %w", err)
+	}
+
+	if !info.Installed {
+		return "", nil
+	}
+
+	return info.TrackingChannel, nil
+}
+
 // buildHostsTomlFromConfig generates the hosts.toml configuration for containerd
 // from the provided image registry configuration. This helper is shared between
 // providers that need to configure containerd registry mirrors.
