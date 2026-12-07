@@ -295,6 +295,7 @@ func TestMicroK8sPrepareKeepsInstalledChannel(t *testing.T) {
 	// Confinement is looked up on the strict default channel, so it's not
 	// classic, and a refresh on the tracking channel doesn't need --classic.
 	system.MockSnapStoreLookup("microk8s", "1.30/stable", false, true)
+	mockMetalLBAddress(system, "10.64.140.43")
 
 	uk8s := NewMicroK8s(system, config)
 	if err := uk8s.Prepare(); err != nil {
