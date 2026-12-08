@@ -221,7 +221,13 @@ func (j *JujuHandler) bootstrap() error {
 // doesn't match the public key, which breaks bootstrapping on machine clouds.
 func (j *JujuHandler) createClientSSHKey() error {
 	cmd := system.NewCommandAs(j.system.User().Username, "", "juju", []string{"version"})
+	// A dry run still runs the read-only show-controller checks in parallel,
+	// which can create the pair too, so it must run this first as well.
+	cmd.ReadOnly = true
 	if _, err := j.system.Run(cmd); err != nil {
+		if errors.Is(err, system.ErrNotInstalled) {
+			return nil
+		}
 		return fmt.Errorf("failed to run 'juju version' to create the client SSH key: %w", err)
 	}
 	return nil

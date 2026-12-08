@@ -528,6 +528,63 @@ func TestJujuDoesNotBootstrapWithoutClientSSHKey(t *testing.T) {
 	}
 }
 
+// TestJujuDryRunCreatesClientSSHKeyFirst ensures a dry run, which runs the
+// read-only show-controller checks for real, runs `juju version` before them.
+func TestJujuDryRunCreatesClientSSHKeyFirst(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs an executable juju on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(path.Join(dir, "juju"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	cfg := &config.Config{DryRun: true}
+	cfg.Providers.LXD.Enable = true
+	cfg.Providers.LXD.Bootstrap = true
+	cfg.Providers.K8s.Enable = true
+	cfg.Providers.K8s.Bootstrap = true
+
+	mock := system.NewMockSystem()
+	for _, name := range []string{"concierge-lxd", "concierge-k8s"} {
+		mock.MockCommandReturn(
+			"sudo -u test-user juju show-controller "+name,
+			[]byte("ERROR controller "+name+" not found"),
+			fmt.Errorf("Test error"),
+		)
+	}
+	dryRun := system.NewDryRunWorker(mock)
+	handler := NewJujuHandler(cfg, dryRun, []providers.Provider{
+		providers.NewLXD(dryRun, cfg),
+		providers.NewK8s(dryRun, cfg),
+	})
+	if err := handler.bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+
+	const version = "sudo -u test-user juju version"
+	if len(mock.ExecutedCommands) == 0 || mock.ExecutedCommands[0] != version {
+		t.Fatalf("expected '%s' to run before the show-controller checks, got: %v", version, mock.ExecutedCommands)
+	}
+}
+
+// TestJujuDryRunWithoutJuju ensures a dry run on a machine without Juju
+// doesn't fail on the command that creates the client's SSH key pair.
+func TestJujuDryRunWithoutJuju(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	cfg := &config.Config{DryRun: true}
+	cfg.Providers.LXD.Enable = true
+	cfg.Providers.LXD.Bootstrap = true
+
+	dryRun := system.NewDryRunWorker(system.NewMockSystem())
+	handler := NewJujuHandler(cfg, dryRun, []providers.Provider{providers.NewLXD(dryRun, cfg)})
+	if err := handler.bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestJujuBootstrapExistingControllerWrongCloud ensures prepare fails, rather
 // than silently skipping the bootstrap, when a controller with the configured
 // name already exists but is on a different cloud than the provider.

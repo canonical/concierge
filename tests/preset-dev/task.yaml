@@ -33,10 +33,11 @@ execute: |
     juju model-defaults | grep automatically-retry-hooks | tr -s " " | MATCH "automatically-retry-hooks true false"
   done
 
-  # Check that bootstrapping both controllers left a Juju client SSH key pair that matches
-  key="$(ls ~/.local/share/juju/ssh/juju_id_* | grep -v '\.pub$')"
-  derived="$(ssh-keygen -y -f "$key")"
-  test "$(echo "$derived" | cut -d' ' -f2)" = "$(cut -d' ' -f2 "$key.pub")"
+  # Check that bootstrapping both controllers left Juju client SSH key pairs that match
+  for pub in ~/.local/share/juju/ssh/juju_id_*.pub; do
+    derived="$(ssh-keygen -y -f "${pub%.pub}")"
+    test "$(echo "$derived" | cut -d' ' -f2)" = "$(cut -d' ' -f2 "$pub")"
+  done
 
 restore: |
   if [[ -z "${CI:-}" ]]; then
