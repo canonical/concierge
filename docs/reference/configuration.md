@@ -216,6 +216,8 @@ When Concierge bootstraps the cluster, it checks each default range against the 
 | `pod-cidr` | `10.1.0.0/16` | `10.100.0.0/16`, `10.200.0.0/16`, `172.30.0.0/16` |
 | `service-cidr` | `10.152.183.0/24` | `10.152.184.0/24`, `10.202.0.0/24`, `172.31.0.0/24` |
 
+Concierge also moves a default range that overlaps the range you've set for the other.
+
 If all the alternatives overlap too, Concierge logs a warning and uses the default. Routes that cover very large ranges, such as the default route, are ignored.
 
 Set `pod-cidr` or `service-cidr` to choose the range yourself. Concierge uses a range you set even if it overlaps one of the machine's routes, and logs a warning.

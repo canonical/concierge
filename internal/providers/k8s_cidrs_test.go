@@ -124,6 +124,15 @@ func TestK8sClusterCIDRs(t *testing.T) {
 			serviceCIDR: "10.100.0.0/24",
 			wantPod:     "10.200.0.0/16",
 			wantService: "10.100.0.0/24",
+			wantLog:     "The default K8s pod-cidr overlaps a network the host is on",
+		},
+		{
+			name:        "the pod range moves off a configured service range without blaming the host",
+			routes:      []string{"192.168.1.0/24"},
+			serviceCIDR: "10.1.0.0/24",
+			wantPod:     "10.100.0.0/16",
+			wantService: "10.1.0.0/24",
+			wantLog:     "The default K8s pod-cidr overlaps the service-cidr",
 		},
 	}
 

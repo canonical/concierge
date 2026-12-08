@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"github.com/canonical/concierge/internal/system"
@@ -48,36 +47,42 @@ func (k *K8s) clusterCIDRs() (podCIDR, serviceCIDR string) {
 	warnIfOverlapsRoutes("service-cidr", serviceCIDR, routes)
 
 	if podCIDR == "" {
-		avoid := append(slices.Clone(routes), parseCIDRList(serviceCIDR, k8sServiceCIDRCandidates[0])...)
-		podCIDR = chooseCIDR("pod-cidr", k8sPodCIDRCandidates, avoid, routes)
+		other := parseCIDRList(serviceCIDR, k8sServiceCIDRCandidates[0])
+		podCIDR = chooseCIDR("pod-cidr", "service-cidr", k8sPodCIDRCandidates, routes, other)
 	}
 	if serviceCIDR == "" {
-		avoid := append(slices.Clone(routes), parseCIDRList(podCIDR, k8sPodCIDRCandidates[0])...)
-		serviceCIDR = chooseCIDR("service-cidr", k8sServiceCIDRCandidates, avoid, routes)
+		other := parseCIDRList(podCIDR, k8sPodCIDRCandidates[0])
+		serviceCIDR = chooseCIDR("service-cidr", "pod-cidr", k8sServiceCIDRCandidates, routes, other)
 	}
 
 	return podCIDR, serviceCIDR
 }
 
-// chooseCIDR returns "" if the first (default) candidate doesn't overlap
-// anything in avoid, so that k8s uses its default. Otherwise it returns the
-// first candidate that doesn't, or "" with a warning if none fit.
-func chooseCIDR(name string, candidates []string, avoid, routes []netip.Prefix) string {
+// chooseCIDR returns "" if the first (default) candidate overlaps neither
+// the host's routes nor the other range, so that k8s uses its default.
+// Otherwise it returns the first candidate that overlaps neither, or "" with a
+// warning if none fit.
+func chooseCIDR(name, otherName string, candidates []string, routes, other []netip.Prefix) string {
 	for i, candidate := range candidates {
 		prefix := netip.MustParsePrefix(candidate)
-		if overlapsAny(prefix, avoid) {
+		if overlapsAny(prefix, routes) || overlapsAny(prefix, other) {
 			continue
 		}
 		if i == 0 {
 			return ""
 		}
 		defaultPrefix := netip.MustParsePrefix(candidates[0])
-		slog.Info("The default K8s "+name+" overlaps a network the host is on, so using another range; set "+name+" to choose one",
-			"default", defaultPrefix, "route", firstOverlap(defaultPrefix, routes), name, candidate)
+		if route := firstOverlap(defaultPrefix, routes); route.IsValid() {
+			slog.Info("The default K8s "+name+" overlaps a network the host is on, so using another range; set "+name+" to choose one",
+				"default", defaultPrefix, "route", route, name, candidate)
+		} else {
+			slog.Info("The default K8s "+name+" overlaps the "+otherName+", so using another range; set "+name+" to choose one",
+				"default", defaultPrefix, otherName, firstOverlap(defaultPrefix, other), name, candidate)
+		}
 		return candidate
 	}
 
-	slog.Warn("The default K8s "+name+" overlaps a network the host is on, and so do all the alternatives concierge tries; set "+name+" to choose a free range",
+	slog.Warn("The default K8s "+name+" overlaps a network the host is on or the "+otherName+", and so do all the alternatives concierge tries; set "+name+" to choose a free range",
 		"default", candidates[0])
 	return ""
 }
