@@ -165,6 +165,20 @@ func TestK8sClusterCIDRsRouteLookupFails(t *testing.T) {
 	}
 }
 
+func TestK8sClusterCIDRsRouteLookupFailsStillAvoidsTheOtherRange(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.K8s.ServiceCIDR = "10.1.0.0/24"
+
+	sys := system.NewMockSystem()
+	sys.MockCommandReturn(ipRouteCommand, nil, fmt.Errorf("ip: command not found"))
+	captureLogs(t)
+
+	pod, service := NewK8s(sys, cfg).clusterCIDRs()
+	if pod != "10.100.0.0/16" || service != "10.1.0.0/24" {
+		t.Fatalf("expected pod %q, service %q; got pod %q, service %q", "10.100.0.0/16", "10.1.0.0/24", pod, service)
+	}
+}
+
 func TestK8sPrepareMovesOverlappingPodCIDR(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Providers.K8s.Channel = defaultK8sChannel

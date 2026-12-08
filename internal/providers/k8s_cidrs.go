@@ -38,8 +38,10 @@ func (k *K8s) clusterCIDRs() (podCIDR, serviceCIDR string) {
 
 	routes, err := k.hostIPv4Routes()
 	if err != nil {
+		// Carry on without routes, so that an unset range still avoids the
+		// other one.
 		slog.Warn("Failed to read the host's routes; not checking the K8s pod and service CIDRs against them", "error", err)
-		return podCIDR, serviceCIDR
+		routes = nil
 	}
 
 	warnIfOverlapsRoutes("pod-cidr", podCIDR, routes)
