@@ -191,6 +191,10 @@ func (k *K8s) Restore() error {
 
 	k.restoreImageRegistries()
 
+	// Bootstrap removes this itself, but an interrupted run can leave it behind.
+	// Whether a run wrote it depends on the routes at the time, so always try.
+	k.removeBootstrapConfig()
+
 	k.restoreContainerd()
 
 	slog.Info("Removed provider", "provider", k.Name())
@@ -373,10 +377,6 @@ func (k *K8s) configureImageRegistries() error {
 // snap's remove hook deletes the credentials in containerd's config.toml.
 func (k *K8s) restoreImageRegistries() {
 	removeRegistryMirrors(k.system, "/etc/containerd/hosts.d", k.ImageRegistries)
-
-	if hasRegistryAuth(k.ImageRegistries) {
-		k.removeBootstrapConfig()
-	}
 }
 
 // configureFeatures iterates over the specified features, enabling and configuring them.

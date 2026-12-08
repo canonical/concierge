@@ -188,7 +188,7 @@ func TestK8sRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube")}
+	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube"), k8sBootstrapConfigPath}
 
 	if !slices.Equal(expectedRemovedPaths, system.RemovedPaths) {
 		t.Fatalf("expected: %v, got: %v", expectedRemovedPaths, system.RemovedPaths)
@@ -220,7 +220,7 @@ func TestK8sRestoreWithContainerdService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube")}
+	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube"), k8sBootstrapConfigPath}
 
 	if !slices.Equal(expectedRemovedPaths, system.RemovedPaths) {
 		t.Fatalf("expected: %v, got: %v", expectedRemovedPaths, system.RemovedPaths)
@@ -348,6 +348,7 @@ func TestK8sRestoreWithImageRegistry(t *testing.T) {
 	expectedRemovedPaths := []string{
 		path.Join(os.TempDir(), ".kube"),
 		"/etc/containerd/hosts.d/docker.io",
+		k8sBootstrapConfigPath,
 	}
 
 	if !slices.Equal(expectedRemovedPaths, sys.RemovedPaths) {

@@ -553,7 +553,7 @@ func TestRestoreSkipsInvalidImageRegistriesNames(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		expectedRemovedPaths := []string{path.Join(sys.User().HomeDir, ".kube")}
+		expectedRemovedPaths := []string{path.Join(sys.User().HomeDir, ".kube"), k8sBootstrapConfigPath}
 		if !slices.Equal(expectedRemovedPaths, sys.RemovedPaths) {
 			t.Fatalf("expected: %v, got: %v", expectedRemovedPaths, sys.RemovedPaths)
 		}
