@@ -16,6 +16,9 @@ execute: |
   "$SPREAD_PATH"/concierge --trace prepare 2>&1 | tee prepare.log
   MATCH 'default K8s pod-cidr overlaps a network the host is on' < prepare.log
 
+  # The bootstrap config that carried the CIDRs was removed.
+  test ! -e /var/snap/k8s/common/concierge-bootstrap.yaml
+
   sudo k8s status --wait-ready
 
   # Pods get addresses from the first alternative range, and services keep
