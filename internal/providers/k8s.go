@@ -22,10 +22,11 @@ import (
 const defaultK8sChannel = "1.32-classic/stable"
 
 // k8sBootstrapConfigPath is where concierge writes the `k8s bootstrap --file`
-// config when registry credentials or pod/service CIDRs are configured. It is
-// under the snap's common directory so that strictly confined k8s can read it
-// too, and it is removed as soon as bootstrap has run, because it can hold the
-// credentials.
+// config when there are registry credentials, or pod or service CIDRs to set
+// (configured, or picked to avoid the host's networks). It is under the snap's
+// common directory so that strictly confined k8s can read it too. It's removed
+// once bootstrap has run, and again on restore in case a run was interrupted,
+// because it can hold the credentials.
 const k8sBootstrapConfigPath = "/var/snap/k8s/common/concierge-bootstrap.yaml"
 
 // NewK8s constructs a new K8s provider instance.
