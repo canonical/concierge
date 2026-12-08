@@ -33,6 +33,12 @@ execute: |
     juju model-defaults | grep automatically-retry-hooks | tr -s " " | MATCH "automatically-retry-hooks true false"
   done
 
+  # Check that bootstrapping both controllers left Juju client SSH key pairs that match
+  for pub in ~/.local/share/juju/ssh/juju_id_*.pub; do
+    derived="$(ssh-keygen -y -f "${pub%.pub}")"
+    test "$(echo "$derived" | cut -d' ' -f2)" = "$(cut -d' ' -f2 "$pub")"
+  done
+
 restore: |
   if [[ -z "${CI:-}" ]]; then
     "$SPREAD_PATH"/concierge --trace restore
