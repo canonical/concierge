@@ -136,3 +136,54 @@ func TestMetalLBIPRangeValidatorIgnoredWithoutMicroK8s(t *testing.T) {
 		t.Fatalf("unexpected error without MicroK8s: %v", err)
 	}
 }
+
+func TestK8sCIDRValidator(t *testing.T) {
+	system := system.NewMockSystem()
+
+	tests := []struct {
+		podCIDR     string
+		serviceCIDR string
+		valid       bool
+	}{
+		{"", "", true},
+		{"10.100.0.0/16", "", true},
+		{"", "10.152.184.0/24", true},
+		{"10.100.0.0/16", "10.152.183.0/24", true},
+		// Dual-stack: one IPv4 and one IPv6 CIDR, in either order.
+		{"10.100.0.0/16,fd01::/108", "10.152.183.0/24,fd98::/108", true},
+		{"fd01::/108,10.100.0.0/16", "", true},
+		{"10.100.0.0", "", false},
+		{"10.100.0.0/33", "", false},
+		{"", "not a cidr", false},
+		{"10.100.0.0/16,", "", false},
+		{"10.100.0.0/16,10.101.0.0/16", "", false},
+		{"10.100.0.0/16,fd01::/108,10.101.0.0/16", "", false},
+		// The pod and service ranges can't overlap.
+		{"10.0.0.0/8", "10.152.183.0/24", false},
+		{"10.100.0.0/16,fd01::/64", "10.152.183.0/24,fd01::/108", false},
+	}
+
+	for _, tc := range tests {
+		cfg := &config.Config{}
+		cfg.Providers.K8s.Enable = true
+		cfg.Providers.K8s.PodCIDR = tc.podCIDR
+		cfg.Providers.K8s.ServiceCIDR = tc.serviceCIDR
+
+		err := NewPlan(cfg, system).validate()
+		if tc.valid && err != nil {
+			t.Errorf("pod-cidr %q, service-cidr %q: unexpected error: %v", tc.podCIDR, tc.serviceCIDR, err)
+		} else if !tc.valid && err == nil {
+			t.Errorf("pod-cidr %q, service-cidr %q: expected an error", tc.podCIDR, tc.serviceCIDR)
+		}
+	}
+}
+
+func TestK8sCIDRValidatorIgnoredWithoutK8s(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.LXD.Enable = true
+	cfg.Providers.K8s.PodCIDR = "not a cidr"
+
+	if err := NewPlan(cfg, system.NewMockSystem()).validate(); err != nil {
+		t.Fatalf("unexpected error without K8s: %v", err)
+	}
+}

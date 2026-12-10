@@ -80,6 +80,8 @@ jobs:
               skip='{
                 "preset-k8s": "Uses k8s snap.",
                 "provider-k8s": "Uses k8s snap.",
+                "k8s-cidrs": "Uses k8s snap.",
+                "k8s-cidrs-auto": "Uses k8s snap.",
                 "preset-microk8s": "Uses microk8s snap.",
                 "provider-microk8s": "Uses microk8s snap.",
                 "juju-extra-bootstrap-args": "Uses microk8s snap.",
