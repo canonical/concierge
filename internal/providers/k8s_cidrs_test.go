@@ -209,3 +209,99 @@ func TestK8sPrepareMovesOverlappingPodCIDR(t *testing.T) {
 		t.Fatalf("expected only the pod CIDR in the bootstrap config, got:\n%s", got)
 	}
 }
+
+const ipAddressCommand = "ip -json address show"
+
+// Trimmed `ip -json address show` output. The loopback and link-local
+// addresses come first, to check that they're skipped.
+const (
+	ipv4HostAddresses = `[
+		{"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1"},{"family":"inet6","local":"::1"}]},
+		{"ifname":"eth1","addr_info":[]},
+		{"ifname":"eth0","addr_info":[{"family":"inet","local":"10.0.0.5"},{"family":"inet6","local":"2001:db8::5"}]}
+	]`
+	ipv6HostAddresses = `[
+		{"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1"},{"family":"inet6","local":"::1"}]},
+		{"ifname":"eth0","addr_info":[{"family":"inet6","local":"fe80::5"},{"family":"inet6","local":"2001:db8::5"}]}
+	]`
+)
+
+func TestK8sCheckServiceCIDRFamily(t *testing.T) {
+	tests := []struct {
+		name        string
+		serviceCIDR string
+		addresses   string
+		wantErr     string
+	}{
+		{name: "IPv4 on an IPv4 host", serviceCIDR: "10.152.184.0/24", addresses: ipv4HostAddresses},
+		{name: "IPv4 first on an IPv4 host", serviceCIDR: "10.152.184.0/24,fd98::/108", addresses: ipv4HostAddresses},
+		{name: "IPv6 on an IPv6 host", serviceCIDR: "fd98::/108", addresses: ipv6HostAddresses},
+		{name: "IPv6 first on an IPv6 host", serviceCIDR: "fd98::/108,10.152.184.0/24", addresses: ipv6HostAddresses},
+		{
+			name:        "IPv6 on an IPv4 host",
+			serviceCIDR: "fd98::/108",
+			addresses:   ipv4HostAddresses,
+			wantErr:     `k8s service-cidr "fd98::/108" must start with an IPv4 CIDR, because the machine's address (10.0.0.5) is IPv4`,
+		},
+		{
+			name:        "IPv6 first on an IPv4 host",
+			serviceCIDR: "fd98::/108,10.152.184.0/24",
+			addresses:   ipv4HostAddresses,
+			wantErr:     `k8s service-cidr "fd98::/108,10.152.184.0/24" must start with an IPv4 CIDR, because the machine's address (10.0.0.5) is IPv4`,
+		},
+		{
+			name:        "IPv4 on an IPv6 host",
+			serviceCIDR: "10.152.184.0/24",
+			addresses:   ipv6HostAddresses,
+			wantErr:     `k8s service-cidr "10.152.184.0/24" must start with an IPv6 CIDR, because the machine's address (2001:db8::5) is IPv6`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.ServiceCIDR = tc.serviceCIDR
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("k8s status", nil, system.ErrNotInstalled)
+			sys.MockCommandReturn(ipAddressCommand, []byte(tc.addresses), nil)
+
+			got := ""
+			if err := NewK8s(sys, cfg).checkServiceCIDRFamily(); err != nil {
+				got = err.Error()
+			}
+			if got != tc.wantErr {
+				t.Fatalf("expected error %q, got %q", tc.wantErr, got)
+			}
+		})
+	}
+}
+
+func TestK8sCheckServiceCIDRFamilyAddressUnknown(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		err    error
+	}{
+		{name: "command fails", err: fmt.Errorf("ip failed")},
+		{name: "not JSON", output: "not json"},
+		{name: "only loopback", output: `[{"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1"}]}]`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.ServiceCIDR = "fd98::/108"
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("k8s status", nil, system.ErrNotInstalled)
+			sys.MockCommandReturn(ipAddressCommand, []byte(tc.output), tc.err)
+			logs := captureLogs(t)
+
+			if err := NewK8s(sys, cfg).checkServiceCIDRFamily(); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(logs.String(), "Failed to read the host's address") {
+				t.Fatalf("expected a warning, got logs:\n%s", logs)
+			}
+		})
+	}
+}

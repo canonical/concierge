@@ -2,6 +2,7 @@ package providers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -141,6 +142,74 @@ func parseIPRoutes(output []byte) ([]netip.Prefix, error) {
 		routes = append(routes, prefix.Masked())
 	}
 	return routes, nil
+}
+
+// checkServiceCIDRFamily returns an error if the first configured service CIDR
+// isn't the same IP version as the address k8s will give the node.
+// kube-apiserver refuses to start in that case, which otherwise only shows up
+// once bootstrap has been retried for five minutes. It depends on the host, so
+// it isn't a plan validator: those also run on restore, which a change to the
+// host's network shouldn't block.
+func (k *K8s) checkServiceCIDRFamily() error {
+	prefixes := parseCIDRList(k.ServiceCIDR, "")
+	if len(prefixes) == 0 || !k.needsBootstrap() {
+		return nil
+	}
+
+	addr, err := k.hostAddress()
+	if err != nil {
+		slog.Warn("Failed to read the host's address; not checking the K8s service-cidr against it", "error", err)
+		return nil
+	}
+
+	if prefixes[0].Addr().Is4() != addr.Is4() {
+		family := ipFamily(addr)
+		return fmt.Errorf("k8s service-cidr %q must start with an %s CIDR, because the machine's address (%s) is %s", k.ServiceCIDR, family, addr, family)
+	}
+	return nil
+}
+
+// ipFamily returns the name of addr's IP version.
+func ipFamily(addr netip.Addr) string {
+	if addr.Is4() {
+		return "IPv4"
+	}
+	return "IPv6"
+}
+
+// hostAddress returns the address that `k8s bootstrap` gives the node by
+// default: the first global unicast address on any of the host's interfaces.
+func (k *K8s) hostAddress() (netip.Addr, error) {
+	cmd := system.NewCommand("ip", []string{"-json", "address", "show"})
+	cmd.ReadOnly = true
+	output, err := k.system.Run(cmd)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return parseHostAddress(output)
+}
+
+// parseHostAddress returns the first global unicast address in the output of
+// `ip -json address show`. Private addresses count as global unicast; loopback
+// and link-local ones don't.
+func parseHostAddress(output []byte) (netip.Addr, error) {
+	var interfaces []struct {
+		AddrInfo []struct {
+			Local string `json:"local"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal(output, &interfaces); err != nil {
+		return netip.Addr{}, fmt.Errorf("failed to parse addresses: %w", err)
+	}
+
+	for _, iface := range interfaces {
+		for _, info := range iface.AddrInfo {
+			if addr, err := netip.ParseAddr(info.Local); err == nil && addr.IsGlobalUnicast() {
+				return addr, nil
+			}
+		}
+	}
+	return netip.Addr{}, errors.New("no global unicast address found")
 }
 
 // parseCIDRList parses a comma-separated list of CIDRs, or fallback if value

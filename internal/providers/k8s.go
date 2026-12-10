@@ -99,7 +99,12 @@ type K8s struct {
 // This includes installing the snap, enabling the user who ran concierge to interact
 // with K8s without sudo, and sets up the user's kubeconfig file.
 func (k *K8s) Prepare() error {
-	err := k.install()
+	err := k.checkServiceCIDRFamily()
+	if err != nil {
+		return err
+	}
+
+	err = k.install()
 	if err != nil {
 		return fmt.Errorf("failed to install K8s: %w", err)
 	}

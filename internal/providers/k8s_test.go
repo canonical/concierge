@@ -559,3 +559,43 @@ func TestK8sPrepareWithCIDRsAlreadyBootstrapped(t *testing.T) {
 		t.Fatal("expected no bootstrap config for an existing cluster")
 	}
 }
+
+func TestK8sPrepareServiceCIDRFamilyMismatch(t *testing.T) {
+	tests := []struct {
+		name         string
+		bootstrapped bool
+	}{
+		{name: "new cluster fails before anything is installed", bootstrapped: false},
+		{name: "existing cluster is left alone", bootstrapped: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.ServiceCIDR = "fd98::/108"
+
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+			sys.MockCommandReturn(ipAddressCommand, []byte(ipv4HostAddresses), nil)
+			if !tc.bootstrapped {
+				sys.MockCommandReturn("k8s status", nil, system.ErrNotInstalled)
+			}
+
+			err := NewK8s(sys, cfg).Prepare()
+			if tc.bootstrapped {
+				if err != nil {
+					t.Fatalf("unexpected error for an existing cluster: %v", err)
+				}
+				return
+			}
+
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			want := []string{"k8s status", ipAddressCommand}
+			if !slices.Equal(want, sys.ExecutedCommands) {
+				t.Fatalf("expected only %v to run, got: %v", want, sys.ExecutedCommands)
+			}
+		})
+	}
+}

@@ -222,7 +222,7 @@ If all the alternatives overlap too, Concierge logs a warning and uses the defau
 
 Set `pod-cidr` or `service-cidr` to choose the range yourself. Concierge uses a range you set even if it overlaps one of the machine's routes, and logs a warning.
 
-Each value is a CIDR, or an IPv4 CIDR and an IPv6 CIDR separated by a comma for a dual-stack cluster. The pod and service ranges can't overlap. Concierge checks the values before installing anything.
+Each value is a CIDR, or an IPv4 CIDR and an IPv6 CIDR separated by a comma for a dual-stack cluster. The pod and service ranges can't overlap. Concierge checks the values before installing anything. The first (or only) `service-cidr` must be the same IP version as the machine's address, so on an IPv4 machine, put the IPv4 CIDR first.
 
 For example:
 
