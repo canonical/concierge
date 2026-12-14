@@ -1,6 +1,6 @@
 module github.com/canonical/concierge
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/canonical/x-go v0.0.0-20230522092633-7947a7587f5b
