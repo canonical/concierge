@@ -18,6 +18,7 @@ Concierge is fully declarative: a single `concierge prepare` command takes a mac
 {doc}`Install and run <how-to/set-up-a-machine>`
 {doc}`Command reference <reference/commands>`
 {doc}`Configuration <reference/configuration>`
+{doc}`Environment variables <reference/environment-variables>`
 ```
 
 ```{slice} Machine definitions
