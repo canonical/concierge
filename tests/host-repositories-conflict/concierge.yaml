@@ -1,0 +1,7 @@
+juju:
+  disable: true
+
+host:
+  repositories:
+    deadsnakes:
+      ppa: deadsnakes/ppa

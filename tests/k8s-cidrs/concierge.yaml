@@ -1,0 +1,8 @@
+providers:
+  k8s:
+    enable: true
+    bootstrap: false
+    channel: 1.32-classic/stable
+    # Non-default ranges, so the test can tell they were applied.
+    pod-cidr: 10.100.0.0/16
+    service-cidr: 10.152.184.0/24

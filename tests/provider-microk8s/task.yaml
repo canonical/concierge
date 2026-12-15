@@ -5,29 +5,28 @@ systems:
 execute: |
   pushd "${SPREAD_PATH}/${SPREAD_TASK}"
 
-  # Known upstream issue: https://github.com/canonical/microk8s/issues/5394
-  # This test should be fast, so timing out indicates that we're hanging.
-  # `timeout` exits with 124 if the command times out.
+  # MicroK8s strict 1.33 and below can't run containers on kernels that
+  # mediate AppArmor networking (canonical/microk8s#5394), so this used to
+  # hang; the channel in concierge.yaml avoids that. prepare normally takes a
+  # few minutes, so the timeout is only there to say clearly that it hung.
   rc=0
-  timeout 10m "$SPREAD_PATH"/concierge --trace prepare --extra-snaps="yq" || rc=$?
-  if [ $rc -eq 124 ]; then
-    echo "EXPECTED FAILURE: concierge prepare timed out (known upstream microk8s issue)"
-    exit 0
+  timeout 30m "$SPREAD_PATH"/concierge --trace prepare --extra-snaps="yq" || rc=$?
+  if [ "$rc" -eq 124 ]; then
+    echo "concierge prepare timed out after 30 minutes"
   fi
-  echo "Concierge prepare completed with exit code $rc when we expected it to timeout!"
-  exit 1
+  [ "$rc" -eq 0 ]
 
   list="$(snap list microk8s)"
   echo $list | MATCH microk8s
-  echo $list | MATCH 1.31-strict/stable
+  echo $list | MATCH "$(yq '.providers.microk8s.channel' < concierge.yaml)"
 
   list="$(snap list)"
   echo $list | MATCH juju
   echo $list | MATCH kubectl
 
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="hostpath-storage") | .status'
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="dns") | .status'
-  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="metallb") | .status'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="hostpath-storage") | .status' | MATCH '^enabled$'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="dns") | .status' | MATCH '^enabled$'
+  sudo microk8s status --format yaml | yq '.addons[] | select(.name=="metallb") | .status' | MATCH '^enabled$'
 
   kubectl config current-context | MATCH "microk8s"
 

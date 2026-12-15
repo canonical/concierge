@@ -12,6 +12,24 @@ type Config struct {
 	Verbose   bool            `yaml:"-"`
 	Trace     bool            `yaml:"-"`
 	DryRun    bool            `yaml:"-"`
+
+	// BootstrappedControllers records the controllers that concierge has
+	// bootstrapped, so that restore only destroys controllers concierge
+	// created rather than ones that happened to already exist. It is recorded
+	// during prepare and read back during restore. The key is the controller
+	// name.
+	BootstrappedControllers map[string]BootstrappedController `yaml:"bootstrapped-controllers,omitempty"`
+}
+
+// BootstrappedController records a Juju controller that concierge bootstrapped.
+type BootstrappedController struct {
+	// Cloud is the cloud the controller was bootstrapped on.
+	Cloud string `yaml:"cloud"`
+	// UUID is the controller's UUID. Restore checks it before destroying a
+	// controller, in case the name has since been reused for a controller
+	// that concierge didn't create. It is empty if it couldn't be read after
+	// the bootstrap.
+	UUID string `yaml:"uuid,omitempty"`
 }
 
 // Status represents the status of concierge on a given machine.
@@ -61,6 +79,7 @@ type providerConfig struct {
 type lxdConfig struct {
 	Enable               bool              `yaml:"enable"`
 	Bootstrap            bool              `yaml:"bootstrap"`
+	ControllerName       string            `yaml:"controller-name"`
 	Channel              string            `yaml:"channel"`
 	ModelDefaults        map[string]string `yaml:"model-defaults"`
 	BootstrapConstraints map[string]string `yaml:"bootstrap-constraints"`
@@ -70,6 +89,7 @@ type lxdConfig struct {
 type googleConfig struct {
 	Enable               bool              `yaml:"enable"`
 	Bootstrap            bool              `yaml:"bootstrap"`
+	ControllerName       string            `yaml:"controller-name"`
 	CredentialsFile      string            `yaml:"credentials-file"`
 	ModelDefaults        map[string]string `yaml:"model-defaults"`
 	BootstrapConstraints map[string]string `yaml:"bootstrap-constraints"`
@@ -82,26 +102,55 @@ type ImageRegistryConfig struct {
 	Password string `yaml:"password"`
 }
 
+// RegistryConfig describes how containerd should pull images from one
+// registry: through a mirror, with pull credentials, or both.
+type RegistryConfig struct {
+	// Registry is the registry hostname that images are referenced by, such
+	// as "docker.io" or "ghcr.io". Required.
+	Registry string `yaml:"registry"`
+	// Mirror is an optional endpoint URL to pull the registry's images
+	// through, such as "https://mirror.example.com".
+	Mirror string `yaml:"mirror,omitempty"`
+	// Username and Password are optional pull credentials. They are used for
+	// the mirror if one is set, otherwise for the registry itself.
+	Username string `yaml:"username,omitempty"`
+	Password string `yaml:"password,omitempty"`
+}
+
 // microk8sConfig represents how MicroK8s should be configured on the host.
 type microk8sConfig struct {
-	Enable               bool                `yaml:"enable"`
-	Bootstrap            bool                `yaml:"bootstrap"`
-	Channel              string              `yaml:"channel"`
-	Addons               []string            `yaml:"addons"`
+	Enable         bool     `yaml:"enable"`
+	Bootstrap      bool     `yaml:"bootstrap"`
+	ControllerName string   `yaml:"controller-name"`
+	Channel        string   `yaml:"channel"`
+	Addons         []string `yaml:"addons"`
+	// MetalLBIPRange is the IP range advertised by the MetalLB addon when it
+	// is enabled without an explicit range (that is, the addons list contains
+	// a bare "metallb" entry): "<start>-<end>", a CIDR, or a comma-separated
+	// list of either. When empty, the example range from MicroK8s' own
+	// metallb prompt is used.
+	MetalLBIPRange       string              `yaml:"metallb-ip-range"`
 	ImageRegistry        ImageRegistryConfig `yaml:"image-registry"`
+	ImageRegistries      []RegistryConfig    `yaml:"image-registries"`
 	ModelDefaults        map[string]string   `yaml:"model-defaults"`
 	BootstrapConstraints map[string]string   `yaml:"bootstrap-constraints"`
 }
 
 // k8sConfig represents how K8s should be configured on the host.
 type k8sConfig struct {
-	Enable               bool                         `yaml:"enable"`
-	Bootstrap            bool                         `yaml:"bootstrap"`
-	Channel              string                       `yaml:"channel"`
-	Features             map[string]map[string]string `yaml:"features"`
-	ImageRegistry        ImageRegistryConfig          `yaml:"image-registry"`
-	ModelDefaults        map[string]string            `yaml:"model-defaults"`
-	BootstrapConstraints map[string]string            `yaml:"bootstrap-constraints"`
+	Enable         bool                         `yaml:"enable"`
+	Bootstrap      bool                         `yaml:"bootstrap"`
+	ControllerName string                       `yaml:"controller-name"`
+	Channel        string                       `yaml:"channel"`
+	Features       map[string]map[string]string `yaml:"features"`
+	// PodCIDR and ServiceCIDR are passed to `k8s bootstrap`; empty means
+	// k8s's default.
+	PodCIDR              string              `yaml:"pod-cidr"`
+	ServiceCIDR          string              `yaml:"service-cidr"`
+	ImageRegistry        ImageRegistryConfig `yaml:"image-registry"`
+	ImageRegistries      []RegistryConfig    `yaml:"image-registries"`
+	ModelDefaults        map[string]string   `yaml:"model-defaults"`
+	BootstrapConstraints map[string]string   `yaml:"bootstrap-constraints"`
 }
 
 // SnapConfig represents the configuration for a specific snap to be installed.
@@ -112,9 +161,26 @@ type SnapConfig struct {
 	Connections []string `yaml:"connections"`
 }
 
+// RepositoryConfig represents a third-party apt repository to add to the host.
+type RepositoryConfig struct {
+	// PPA is a Launchpad PPA in the form "user/name". It cannot be combined with the other fields.
+	PPA string `yaml:"ppa,omitempty"`
+	// URL is the base URL of the repository.
+	URL string `yaml:"url,omitempty"`
+	// Key is an HTTPS URL to the repository's ASCII-armored signing key.
+	Key string `yaml:"key,omitempty"`
+	// Suite is the repository suite. If omitted, the host's release codename is used.
+	Suite string `yaml:"suite,omitempty"`
+	// Components is the list of repository components to enable.
+	Components []string `yaml:"components,omitempty"`
+}
+
 // hostConfig is a top-level field containing addition configuration for the host being
 // configured.
 type hostConfig struct {
+	// Repositories is a map of third-party apt repositories to add before
+	// installing Packages, keyed by name.
+	Repositories map[string]RepositoryConfig `yaml:"repositories"`
 	// Packages is a of apt packages to be installed from the archive
 	Packages []string `yaml:"packages"`
 	// Snaps is a map of snaps to be installed.

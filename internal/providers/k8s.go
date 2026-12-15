@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,40 +11,57 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"gopkg.in/yaml.v3"
 
 	"github.com/canonical/concierge/internal/config"
 	"github.com/canonical/concierge/internal/packages"
 	"github.com/canonical/concierge/internal/system"
 )
 
-// Default channel from which K8s is installed.
+// Default channel from which K8s is installed, if it is not already installed.
+// This is the latest Canonical Kubernetes LTS release.
 const defaultK8sChannel = "1.32-classic/stable"
+
+// k8sBootstrapConfigPath is where concierge writes the `k8s bootstrap --file`
+// config when there are registry credentials, or pod or service CIDRs to set
+// (configured, or picked to avoid the host's networks). It is under the snap's
+// common directory so that strictly confined k8s can read it too. It's removed
+// once bootstrap has run, and again on restore in case a run was interrupted,
+// because it can hold the credentials.
+const k8sBootstrapConfigPath = "/var/snap/k8s/common/concierge-bootstrap.yaml"
 
 // NewK8s constructs a new K8s provider instance.
 func NewK8s(r system.Worker, config *config.Config) *K8s {
-	var channel string
+	var channel, defaultChannel string
 
 	if config.Overrides.K8sChannel != "" {
 		channel = config.Overrides.K8sChannel
-	} else if config.Providers.K8s.Channel != "" {
-		channel = config.Providers.K8s.Channel
 	} else {
-		channel = defaultK8sChannel
+		channel = config.Providers.K8s.Channel
+	}
+	// Only set when it will be used, as for MicroK8s.
+	if channel == "" {
+		defaultChannel = defaultK8sChannel
 	}
 
 	return &K8s{
-		Channel:              channel,
+		Channel:              cmp.Or(channel, defaultK8sChannel),
 		Features:             config.Providers.K8s.Features,
+		PodCIDR:              config.Providers.K8s.PodCIDR,
+		ServiceCIDR:          config.Providers.K8s.ServiceCIDR,
 		ImageRegistry:        config.Providers.K8s.ImageRegistry,
+		ImageRegistries:      config.Providers.K8s.ImageRegistries,
 		bootstrap:            config.Providers.K8s.Bootstrap,
+		controllerName:       config.Providers.K8s.ControllerName,
 		modelDefaults:        config.Providers.K8s.ModelDefaults,
 		bootstrapConstraints: config.Providers.K8s.BootstrapConstraints,
+		skipSnapRefresh:      config.Overrides.SkipSnapRefresh,
 		system:               r,
 		debs: []*packages.Deb{
 			{Name: "iptables"},
 		},
 		snaps: []*system.Snap{
-			{Name: "k8s", Channel: channel},
+			{Name: "k8s", Channel: channel, DefaultChannel: defaultChannel},
 			{Name: "kubectl", Channel: "stable"},
 		},
 	}
@@ -51,32 +69,61 @@ func NewK8s(r system.Worker, config *config.Config) *K8s {
 
 // K8s represents a K8s install on a given machine.
 type K8s struct {
-	Channel       string
-	Features      map[string]map[string]string
+	// Channel is the channel requested in the config or overrides, otherwise
+	// defaultK8sChannel. An existing install that wasn't given a channel
+	// stays on the one it's tracking, whatever this says.
+	Channel  string
+	Features map[string]map[string]string
+	// PodCIDR and ServiceCIDR are only applied when concierge bootstraps the
+	// cluster; empty means k8s's default.
+	PodCIDR       string
+	ServiceCIDR   string
 	ImageRegistry config.ImageRegistryConfig
+	// ImageRegistries holds the image-registries entries. Mirrors are written
+	// to containerd's hosts directory before bootstrap; credentials are passed
+	// to `k8s bootstrap` as extra containerd config.
+	ImageRegistries []config.RegistryConfig
 
 	bootstrap            bool
+	controllerName       string
 	modelDefaults        map[string]string
 	bootstrapConstraints map[string]string
 
 	system system.Worker
 	debs   []*packages.Deb
 	snaps  []*system.Snap
+
+	skipSnapRefresh bool
 }
 
 // Prepare installs and configures K8s such that it can work in testing environments.
 // This includes installing the snap, enabling the user who ran concierge to interact
 // with K8s without sudo, and sets up the user's kubeconfig file.
 func (k *K8s) Prepare() error {
-	err := k.install()
+	err := k.checkServiceCIDRFamily()
+	if err != nil {
+		return err
+	}
+
+	err = k.install()
 	if err != nil {
 		return fmt.Errorf("failed to install K8s: %w", err)
+	}
+
+	err = k.deconflictFirewall()
+	if err != nil {
+		return fmt.Errorf("failed to deconflict firewall for K8s: %w", err)
 	}
 
 	// Configure image registry before bootstrapping K8s
 	err = k.configureImageRegistry()
 	if err != nil {
 		return fmt.Errorf("failed to configure image registry: %w", err)
+	}
+
+	err = k.configureImageRegistries()
+	if err != nil {
+		return fmt.Errorf("failed to configure image registries: %w", err)
 	}
 
 	err = k.init()
@@ -97,6 +144,16 @@ func (k *K8s) Prepare() error {
 	slog.Info("Prepared provider", "provider", k.Name())
 
 	return nil
+}
+
+// deconflictFirewall ensures that K8s pods can reach the network through the
+// host. Docker sets the iptables FORWARD chain's default policy to DROP, which
+// blocks pod traffic (including DNS lookups from CoreDNS) leaving the host.
+// Only the policy is changed: unlike the LXD provider, the chain is not
+// flushed, so any rules K8s or Docker have added are kept.
+func (k *K8s) deconflictFirewall() error {
+	_, err := k.system.Run(system.NewCommand("iptables", []string{"-P", "FORWARD", "ACCEPT"}))
+	return err
 }
 
 // Name reports the name of the provider for Concierge's purposes.
@@ -120,9 +177,12 @@ func (m *K8s) ModelDefaults() map[string]string { return m.modelDefaults }
 // BootstrapConstraints reports the Juju bootstrap-constraints specific to the provider.
 func (m *K8s) BootstrapConstraints() map[string]string { return m.bootstrapConstraints }
 
+// ControllerName reports the name of the Juju controller bootstrapped on the provider.
+func (m *K8s) ControllerName() string { return controllerName(m.controllerName, m.Name()) }
+
 // Remove uninstalls K8s and kubectl.
 func (k *K8s) Restore() error {
-	snapHandler := packages.NewSnapHandler(k.system, k.snaps)
+	snapHandler := packages.NewSnapHandler(k.system, k.snaps, false)
 
 	err := snapHandler.Restore()
 	if err != nil {
@@ -135,6 +195,12 @@ func (k *K8s) Restore() error {
 	}
 
 	k.restoreImageRegistry()
+
+	k.restoreImageRegistries()
+
+	// Bootstrap removes this itself, but an interrupted run can leave it behind.
+	// Whether a run wrote it depends on the routes at the time, so always try.
+	k.removeBootstrapConfig()
 
 	k.restoreContainerd()
 
@@ -167,7 +233,7 @@ func (k *K8s) install() error {
 
 	// Prepare/restore package handlers concurrently
 	debHandler := packages.NewDebHandler(k.system, k.debs)
-	snapHandler := packages.NewSnapHandler(k.system, k.snaps)
+	snapHandler := packages.NewSnapHandler(k.system, k.snaps, k.skipSnapRefresh)
 
 	eg.Go(func() error {
 		// In some cases, iptables is not present on the system. In those cases,
@@ -204,21 +270,19 @@ func (k *K8s) install() error {
 func (k *K8s) init() error {
 	if k.needsBootstrap() {
 		k.handleExistingContainerd()
-		cmd := system.NewCommand("k8s", []string{"bootstrap"})
-		// The k8s snap verifies its preconditions before it changes anything on
-		// the machine. Those checks cannot start passing while concierge waits,
-		// so retrying them just repeats the same output for five minutes.
-		//
-		// Port availability is the one pre-init check that could in principle
-		// clear on its own, so it is worth saying that it does not need a
-		// window: `concierge restore` returns only once snapd has finished
-		// removing the k8s snap, and 2379, 2380 and 6443 are already free at
-		// that point, so a `restore` immediately followed by a `prepare`
-		// bootstraps without a conflict.
-		cmd.PermanentError = preInitFailurePattern
-		output, err := system.RunWithRetries(k.system, cmd, 5*time.Minute)
+		err := k.bootstrapCluster()
 		if err != nil {
-			return bootstrapError(output, err)
+			return err
+		}
+	} else {
+		// k8s only takes extra containerd config and the cluster's CIDRs at
+		// bootstrap (or join), so they can't be changed on a cluster that
+		// already exists.
+		if hasRegistryAuth(k.ImageRegistries) {
+			slog.Warn("K8s is already bootstrapped; image-registries credentials are only applied at bootstrap, so any changes since then are not applied")
+		}
+		if k.PodCIDR != "" || k.ServiceCIDR != "" {
+			slog.Warn("K8s is already bootstrapped; pod-cidr and service-cidr are only applied at bootstrap, so the cluster keeps the ranges it has", "pod-cidr", k.PodCIDR, "service-cidr", k.ServiceCIDR)
 		}
 	}
 
@@ -277,6 +341,114 @@ func bootstrapError(output []byte, err error) error {
 		hint,
 		err,
 	)
+}
+
+// bootstrapCluster runs `k8s bootstrap`, passing any image-registries
+// credentials and pod/service CIDRs in a bootstrap config file. A file
+// replaces k8s's default bootstrap config, so it also enables the features a
+// plain bootstrap does. The CIDRs are the configured ones, or replacements for
+// k8s's defaults if those overlap the host's networks; see clusterCIDRs.
+func (k *K8s) bootstrapCluster() error {
+	args := []string{"bootstrap"}
+
+	podCIDR, serviceCIDR := k.clusterCIDRs()
+	if hasRegistryAuth(k.ImageRegistries) || podCIDR != "" || serviceCIDR != "" {
+		contents, err := buildK8sBootstrapConfig(k.ImageRegistries, podCIDR, serviceCIDR)
+		if err != nil {
+			return fmt.Errorf("failed to build bootstrap config: %w", err)
+		}
+		err = k.system.WriteFile(k8sBootstrapConfigPath, contents, 0600)
+		if err != nil {
+			return fmt.Errorf("failed to write bootstrap config: %w", err)
+		}
+		defer k.removeBootstrapConfig()
+		args = append(args, "--file", k8sBootstrapConfigPath)
+	}
+
+	cmd := system.NewCommand("k8s", args)
+	// The k8s snap verifies its preconditions before it changes anything on
+	// the machine. Those checks cannot start passing while concierge waits,
+	// so retrying them just repeats the same output for five minutes.
+	//
+	// Port availability is the one pre-init check that could in principle
+	// clear on its own, so it is worth saying that it does not need a
+	// window: `concierge restore` returns only once snapd has finished
+	// removing the k8s snap, and 2379, 2380 and 6443 are already free at
+	// that point, so a `restore` immediately followed by a `prepare`
+	// bootstraps without a conflict.
+	cmd.PermanentError = preInitFailurePattern
+	output, err := system.RunWithRetries(k.system, cmd, 5*time.Minute)
+	if err != nil {
+		return bootstrapError(output, err)
+	}
+	return nil
+}
+
+// removeBootstrapConfig removes the bootstrap config file, which can hold
+// registry credentials.
+func (k *K8s) removeBootstrapConfig() {
+	if err := k.system.RemovePath(k8sBootstrapConfigPath); err != nil {
+		slog.Warn("Failed to remove bootstrap config", "path", k8sBootstrapConfigPath, "error", err)
+	}
+}
+
+// buildK8sBootstrapConfig generates a `k8s bootstrap --file` config that
+// enables the same features as a plain `k8s bootstrap`, adds any containerd
+// registry credentials, and sets the pod and service CIDRs if given.
+func buildK8sBootstrapConfig(registries []config.RegistryConfig, podCIDR, serviceCIDR string) ([]byte, error) {
+	enabled := map[string]any{"enabled": true}
+	bootstrapConfig := map[string]any{
+		"cluster-config": map[string]any{
+			"network":       enabled,
+			"dns":           enabled,
+			"gateway":       enabled,
+			"local-storage": enabled,
+		},
+	}
+	if hasRegistryAuth(registries) {
+		bootstrapConfig["extra-node-containerd-config"] = map[string]any{
+			"plugins": map[string]any{
+				"io.containerd.grpc.v1.cri": map[string]any{
+					"registry": map[string]any{
+						"configs": registryAuthConfigs(registries),
+					},
+				},
+			},
+		}
+	}
+	if podCIDR != "" {
+		bootstrapConfig["pod-cidr"] = podCIDR
+	}
+	if serviceCIDR != "" {
+		bootstrapConfig["service-cidr"] = serviceCIDR
+	}
+	return yaml.Marshal(bootstrapConfig)
+}
+
+// configureImageRegistries validates the image-registries entries and writes a
+// containerd hosts.toml for each entry with a mirror. Credentials are applied
+// at bootstrap; see bootstrapCluster.
+func (k *K8s) configureImageRegistries() error {
+	if len(k.ImageRegistries) == 0 {
+		return nil
+	}
+
+	if err := validateRegistries(k.ImageRegistries, k.ImageRegistry); err != nil {
+		return err
+	}
+
+	if err := writeRegistryMirrors(k.system, "/etc/containerd/hosts.d", k.ImageRegistries); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// restoreImageRegistries removes the image-registries mirror directories, and
+// the bootstrap config in case an interrupted run left it behind. The k8s
+// snap's remove hook deletes the credentials in containerd's config.toml.
+func (k *K8s) restoreImageRegistries() {
+	removeRegistryMirrors(k.system, "/etc/containerd/hosts.d", k.ImageRegistries)
 }
 
 // configureFeatures iterates over the specified features, enabling and configuring them.

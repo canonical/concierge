@@ -1,9 +1,11 @@
 package providers
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/canonical/concierge/internal/config"
@@ -40,6 +42,54 @@ type Provider interface {
 	ModelDefaults() map[string]string
 	// BootstrapConstraints reports the Juju bootstrap-constraints specific to the provider.
 	BootstrapConstraints() map[string]string
+	// ControllerName reports the name of the Juju controller bootstrapped on the provider.
+	ControllerName() string
+}
+
+// installedChannel returns the channel an installed snap is tracking when no
+// channel was requested for it, because the snap handler then leaves it on that
+// channel rather than moving it to the default. Otherwise, it returns "".
+func installedChannel(w system.Worker, snap *system.Snap) (string, error) {
+	if snap.Channel != "" {
+		return "", nil
+	}
+
+	// Only the local snapd is needed to find the tracking channel, so avoid
+	// querying the snap store.
+	info, err := w.SnapInstalledInfo(context.Background(), snap.Name)
+	if err != nil {
+		return "", fmt.Errorf("failed to lookup snap details: %w", err)
+	}
+
+	if !info.Installed {
+		return "", nil
+	}
+
+	return info.TrackingChannel, nil
+}
+
+// localClouds are the clouds, as Juju names them, whose controllers run on this
+// machine. Restoring the provider removes them, so concierge never destroys
+// them itself.
+var localClouds = []string{"localhost", "microk8s", "k8s"}
+
+// IsLocalCloud reports whether controllers on the named cloud run on this machine.
+func IsLocalCloud(cloud string) bool {
+	return slices.Contains(localClouds, cloud)
+}
+
+// DefaultControllerName returns the controller name used for a provider when
+// none is configured.
+func DefaultControllerName(provider string) string {
+	return "concierge-" + provider
+}
+
+// controllerName returns the configured name, or the default if none is set.
+func controllerName(configured, provider string) string {
+	if configured != "" {
+		return configured
+	}
+	return DefaultControllerName(provider)
 }
 
 // buildHostsTomlFromConfig generates the hosts.toml configuration for containerd

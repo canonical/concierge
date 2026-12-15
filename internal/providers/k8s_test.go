@@ -25,8 +25,10 @@ var defaultFeatureConfig = map[string]map[string]string{
 
 func TestNewK8s(t *testing.T) {
 	type test struct {
-		config   *config.Config
-		expected *K8s
+		config         *config.Config
+		expected       *K8s
+		snapChannel    string
+		defaultChannel string
 	}
 
 	noOverrides := &config.Config{}
@@ -42,16 +44,22 @@ func TestNewK8s(t *testing.T) {
 
 	tests := []test{
 		{
-			config:   noOverrides,
-			expected: &K8s{Channel: defaultK8sChannel, system: system},
+			config:         noOverrides,
+			expected:       &K8s{Channel: defaultK8sChannel, system: system},
+			snapChannel:    "",
+			defaultChannel: defaultK8sChannel,
 		},
 		{
-			config:   channelInConfig,
-			expected: &K8s{Channel: "1.32/candidate", system: system},
+			config:         channelInConfig,
+			expected:       &K8s{Channel: "1.32/candidate", system: system},
+			snapChannel:    "1.32/candidate",
+			defaultChannel: "",
 		},
 		{
-			config:   overrides,
-			expected: &K8s{Channel: "1.32/edge", Features: defaultFeatureConfig, system: system},
+			config:         overrides,
+			expected:       &K8s{Channel: "1.32/edge", Features: defaultFeatureConfig, system: system},
+			snapChannel:    "1.32/edge",
+			defaultChannel: "",
 		},
 	}
 
@@ -59,8 +67,11 @@ func TestNewK8s(t *testing.T) {
 		ck8s := NewK8s(system, tc.config)
 
 		// Check the constructed snaps are correct
-		if ck8s.snaps[0].Channel != tc.expected.Channel {
-			t.Fatalf("expected: %v, got: %v", ck8s.snaps[0].Channel, tc.expected.Channel)
+		if ck8s.snaps[0].Channel != tc.snapChannel {
+			t.Fatalf("expected: %v, got: %v", tc.snapChannel, ck8s.snaps[0].Channel)
+		}
+		if ck8s.snaps[0].DefaultChannel != tc.defaultChannel {
+			t.Fatalf("expected: %v, got: %v", tc.defaultChannel, ck8s.snaps[0].DefaultChannel)
 		}
 
 		// Remove fields that can't be compared with DeepEqual
@@ -81,9 +92,12 @@ func TestK8sPrepareCommands(t *testing.T) {
 		"which iptables",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y update",
 		"DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y install -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold iptables",
+		"dpkg-query --show '--showformat=${Version}\\n' iptables",
 		fmt.Sprintf("snap install k8s --channel %s", defaultK8sChannel),
 		"snap install kubectl --channel stable",
+		"iptables -P FORWARD ACCEPT",
 		"systemctl is-active containerd.service",
+		"ip -json -4 route show table all",
 		"k8s bootstrap",
 		"k8s status --wait-ready --timeout 270s",
 		"k8s set load-balancer.l2-mode=true",
@@ -129,6 +143,7 @@ func TestK8sPrepareCommandsAlreadyBootstrappedIptablesInstalled(t *testing.T) {
 		"which iptables",
 		fmt.Sprintf("snap install k8s --channel %s", defaultK8sChannel),
 		"snap install kubectl --channel stable",
+		"iptables -P FORWARD ACCEPT",
 		"k8s status",
 		"k8s status --wait-ready --timeout 270s",
 		"k8s set load-balancer.l2-mode=true",
@@ -175,7 +190,7 @@ func TestK8sRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube")}
+	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube"), k8sBootstrapConfigPath}
 
 	if !slices.Equal(expectedRemovedPaths, system.RemovedPaths) {
 		t.Fatalf("expected: %v, got: %v", expectedRemovedPaths, system.RemovedPaths)
@@ -207,7 +222,7 @@ func TestK8sRestoreWithContainerdService(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube")}
+	expectedRemovedPaths := []string{path.Join(os.TempDir(), ".kube"), k8sBootstrapConfigPath}
 
 	if !slices.Equal(expectedRemovedPaths, system.RemovedPaths) {
 		t.Fatalf("expected: %v, got: %v", expectedRemovedPaths, system.RemovedPaths)
@@ -335,6 +350,7 @@ func TestK8sRestoreWithImageRegistry(t *testing.T) {
 	expectedRemovedPaths := []string{
 		path.Join(os.TempDir(), ".kube"),
 		"/etc/containerd/hosts.d/docker.io",
+		k8sBootstrapConfigPath,
 	}
 
 	if !slices.Equal(expectedRemovedPaths, sys.RemovedPaths) {
@@ -468,5 +484,183 @@ func TestK8sBootstrapErrorUnrecognisedOutput(t *testing.T) {
 	err := bootstrapError([]byte("something else went wrong"), original)
 	if !errors.Is(err, original) {
 		t.Fatalf("expected the original error to be returned, got: %v", err)
+	}
+}
+
+func TestK8sPrepareKeepsInstalledChannel(t *testing.T) {
+	config := &config.Config{}
+	config.Providers.K8s.Features = defaultFeatureConfig
+
+	system := system.NewMockSystem()
+	system.MockSnapStoreLookup("k8s", "1.33-classic/stable", true, true)
+	system.MockCommandReturn("which iptables", nil, nil)
+
+	ck8s := NewK8s(system, config)
+	if err := ck8s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(system.ExecutedCommands, "snap refresh k8s --classic") {
+		t.Fatalf("expected k8s to be refreshed on its tracking channel, got: %v", system.ExecutedCommands)
+	}
+}
+
+func TestK8sInstallSkipSnapRefresh(t *testing.T) {
+	config := &config.Config{}
+	config.Providers.K8s.Channel = "1.32-classic/stable"
+	config.Overrides.SkipSnapRefresh = true
+
+	system := system.NewMockSystem()
+	system.MockSnapStoreLookup("k8s", "1.32-classic/stable", true, true)
+	system.MockSnapStoreLookup("kubectl", "latest/stable", true, true)
+	system.StoreLookups = nil // ignore lookups made while setting up
+
+	k8s := NewK8s(system, config)
+	if err := k8s.install(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Both snaps are already on the requested channel, so neither is refreshed or looked up.
+	for _, cmd := range system.ExecutedCommands {
+		if strings.HasPrefix(cmd, "snap ") {
+			t.Fatalf("expected no snap commands, got: %v", system.ExecutedCommands)
+		}
+	}
+	if len(system.StoreLookups) != 0 {
+		t.Fatalf("expected no snap store lookups, got: %v", system.StoreLookups)
+	}
+}
+
+func TestK8sPrepareWithCIDRs(t *testing.T) {
+	tests := []struct {
+		name        string
+		podCIDR     string
+		serviceCIDR string
+		registries  []config.RegistryConfig
+		want        string
+	}{
+		{
+			name:    "pod CIDR only",
+			podCIDR: "10.100.0.0/16",
+			want: `cluster-config:
+    dns:
+        enabled: true
+    gateway:
+        enabled: true
+    local-storage:
+        enabled: true
+    network:
+        enabled: true
+pod-cidr: 10.100.0.0/16
+`,
+		},
+		{
+			name:        "both CIDRs and registry credentials",
+			podCIDR:     "10.100.0.0/16,fd01::/108",
+			serviceCIDR: "10.152.184.0/24",
+			registries:  requesterRegistries,
+			want: k8sRequesterBootstrapConfig + `pod-cidr: 10.100.0.0/16,fd01::/108
+service-cidr: 10.152.184.0/24
+`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.Channel = defaultK8sChannel
+			cfg.Providers.K8s.PodCIDR = tc.podCIDR
+			cfg.Providers.K8s.ServiceCIDR = tc.serviceCIDR
+			cfg.Providers.K8s.ImageRegistries = tc.registries
+
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+			sys.MockCommandReturn("k8s status", []byte("Error: The node is not part of a Kubernetes cluster."), fmt.Errorf("command error"))
+
+			ck8s := NewK8s(sys, cfg)
+			if err := ck8s.Prepare(); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := sys.CreatedFiles[k8sBootstrapConfigPath]; got != tc.want {
+				t.Fatalf("expected bootstrap config:\n%s\ngot:\n%s", tc.want, got)
+			}
+
+			bootstrap := "k8s bootstrap --file " + k8sBootstrapConfigPath
+			if !slices.Contains(sys.ExecutedCommands, bootstrap) {
+				t.Fatalf("expected %q to run, got: %v", bootstrap, sys.ExecutedCommands)
+			}
+
+			if !slices.Contains(sys.RemovedPaths, k8sBootstrapConfigPath) {
+				t.Fatalf("expected the bootstrap config to be removed, got: %v", sys.RemovedPaths)
+			}
+		})
+	}
+}
+
+func TestK8sPrepareWithCIDRsAlreadyBootstrapped(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Providers.K8s.Channel = defaultK8sChannel
+	cfg.Providers.K8s.PodCIDR = "10.100.0.0/16"
+
+	sys := system.NewMockSystem()
+	sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+	logs := captureLogs(t)
+
+	ck8s := NewK8s(sys, cfg)
+	if err := ck8s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(logs.String(), "pod-cidr and service-cidr are only applied at bootstrap") {
+		t.Fatalf("expected a warning that the CIDRs weren't applied, got logs:\n%s", logs)
+	}
+	for _, cmd := range sys.ExecutedCommands {
+		if strings.HasPrefix(cmd, "k8s bootstrap") {
+			t.Fatalf("expected no bootstrap, got: %v", sys.ExecutedCommands)
+		}
+	}
+	if _, ok := sys.CreatedFiles[k8sBootstrapConfigPath]; ok {
+		t.Fatal("expected no bootstrap config for an existing cluster")
+	}
+}
+
+func TestK8sPrepareServiceCIDRFamilyMismatch(t *testing.T) {
+	tests := []struct {
+		name         string
+		bootstrapped bool
+	}{
+		{name: "new cluster fails before anything is installed", bootstrapped: false},
+		{name: "existing cluster is left alone", bootstrapped: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Providers.K8s.ServiceCIDR = "fd98::/108"
+
+			sys := system.NewMockSystem()
+			sys.MockCommandReturn("which iptables", []byte("/usr/sbin/iptables"), nil)
+			sys.MockCommandReturn(ipAddressCommand, []byte(ipv4HostAddresses), nil)
+			if !tc.bootstrapped {
+				sys.MockCommandReturn("k8s status", nil, system.ErrNotInstalled)
+			}
+
+			err := NewK8s(sys, cfg).Prepare()
+			if tc.bootstrapped {
+				if err != nil {
+					t.Fatalf("unexpected error for an existing cluster: %v", err)
+				}
+				return
+			}
+
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			want := []string{"k8s status", ipAddressCommand}
+			if !slices.Equal(want, sys.ExecutedCommands) {
+				t.Fatalf("expected only %v to run, got: %v", want, sys.ExecutedCommands)
+			}
+		})
 	}
 }
