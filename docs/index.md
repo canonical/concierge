@@ -12,25 +12,33 @@ Concierge is fully declarative: a single `concierge prepare` command takes a mac
 
 ## In this documentation
 
-`````{grid} 1 1 2 2
-:gutter: 3
+````{domain} Concierge
+```{slice} CLI
+{doc}`Overview <explanation/what-is-concierge>` slice
+{doc}`Install and run <how-to/set-up-a-machine>`
+{doc}`Command reference <reference/commands>`
+{doc}`Configuration <reference/configuration>`
+{doc}`Environment variables <reference/environment-variables>`
+```
 
-````{grid-item-card} [How-to guides](how-to/index)
+```{slice} Machine definitions
+{doc}`Write a custom config <how-to/write-a-custom-config>`
+{doc}`Provide cloud credentials <how-to/provide-credentials>`
+{doc}`Presets <reference/presets>`
+```
 
-**Step-by-step guides** covering common tasks such as writing a custom config or providing cloud credentials.
+```{slice} Security
+{doc}`Overview <explanation/security>` slice
+```
 ````
 
-````{grid-item-card} [Reference](reference/index)
+## How this documentation is organized
 
-**Technical information** — commands, flags, environment variables, the configuration schema, and the built-in presets.
-````
+This documentation uses the [Diátaxis documentation structure](https://diataxis.fr/).
 
-````{grid-item-card} [Explanation](explanation/index)
-
-**Discussion and background** on what Concierge is for and how `prepare` and `restore` relate to each other.
-````
-
-`````
+- {doc}`How-to guides <how-to/index>`
+- {doc}`Reference <reference/index>`
+- {doc}`Explanation <explanation/index>`
 
 ## Releases
 
