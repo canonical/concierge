@@ -8,6 +8,8 @@
   <a href="https://github.com/canonical/concierge/actions/workflows/release.yaml"><img src="https://github.com/canonical/concierge/actions/workflows/release.yaml/badge.svg"></a>
 </p>
 
+**NOTE: We've restricted opening PRs to collaborators during Canonical's end-of-year break. We'll be resting and spending time with family, and back open for business early to mid January.**
+
 `concierge` is an opinionated utility for provisioning charm development and testing machines. It installs the "craft" tools and providers you need, bootstraps Juju onto each provider, and installs supporting snaps or apt packages — all from a single declarative config.
 
 ## Install
