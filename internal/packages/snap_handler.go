@@ -38,6 +38,17 @@ func (h *SnapHandler) Prepare() error {
 	return nil
 }
 
+// lookupChannel returns the channel to look a snap up on: the requested channel,
+// or the default channel if none was requested. The default is only installed
+// from if the snap is not already installed, but the snap store must still be
+// asked about a channel to find its confinement.
+func lookupChannel(s *system.Snap) string {
+	if s.Channel != "" {
+		return s.Channel
+	}
+	return s.DefaultChannel
+}
+
 // Restore removes a set of snaps from the machine.
 func (h *SnapHandler) Restore() error {
 	for _, snap := range h.Snaps {
@@ -55,10 +66,15 @@ func (h *SnapHandler) installSnap(s *system.Snap) error {
 	slog.Debug("Installing snap", "snap", s.Name)
 	var action, logAction string
 
-	snapInfo, err := h.system.SnapInfo(s.Name, s.Channel)
+	snapInfo, err := h.system.SnapInfo(s.Name, lookupChannel(s))
 	if err != nil {
 		return fmt.Errorf("failed to lookup snap details: %w", err)
 	}
+
+	// Without an explicit channel, an installed snap is refreshed on the channel
+	// it is already tracking: the default might be a different version, and
+	// moving to it could be a downgrade or an unsupported upgrade.
+	channel := s.Channel
 
 	if snapInfo.Installed {
 		// A disabled snap must be enabled before it can be refreshed.
@@ -72,14 +88,15 @@ func (h *SnapHandler) installSnap(s *system.Snap) error {
 		action = "refresh"
 		logAction = "Refreshed"
 	} else {
+		channel = lookupChannel(s)
 		action = "install"
 		logAction = "Installed"
 	}
 
 	args := []string{action, s.Name}
 
-	if s.Channel != "" {
-		args = append(args, "--channel", s.Channel)
+	if channel != "" {
+		args = append(args, "--channel", channel)
 	}
 
 	if snapInfo.Classic {
